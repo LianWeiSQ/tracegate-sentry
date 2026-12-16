@@ -27,8 +27,8 @@
 | Required Section | Present in `article/dev_to_submission.md`? | Status | Remaining Final-Publish Step |
 |---|---|---|---|
 | `## What I Built` | Yes | **Finalized** | None (synced with live `db1fda64382e` run). |
-| `## Demo` | Yes | **Ready for URLs** | Deploy `web/` to GitHub Pages / Cloudflare Pages & attach walkthrough video link. |
-| `## Code` | Yes | **Ready for URL** | Confirm public GitHub repo + MIT license & insert repo URL. |
+| `## Demo` | Yes | **Linked** | [Interactive explorer on GitHub Pages](https://lianweisq.github.io/tracegate-sentry/) |
+| `## Code` | Yes | **Linked** | [Public source repository](https://github.com/LianWeiSQ/tracegate-sentry) and DEV GitHub embed |
 | `## How I Traced My Agent with Sentry` | Yes | **Finalized** | Matches `src/tracegate/telemetry.py` (`sentry-sdk 3.1.0`) and `privacy.py`. |
 | `## What the Traces Showed` — **1. Performance** | Yes | **Finalized** | Exact live `deepseek-v4.1-flash-1214` table (`950,042 -> 310,439` tokens `-67.3%`, `$0.3143 -> $0.1117` `-64.5%`, P50 `8.23 s -> 3.97 s`, P95 `34.57 s -> 18.38 s`) + honest trade-offs (`INC-023` Turn 3 `21.13 s` vs `19.87 s`). |
 | `## What the Traces Showed` — **2. What went wrong** | Yes | **Finalized** | Covers all 3 live pathologies with exact `INC-014` (`3305bf30a21e4ec49d251a52fed9f303`) and `INC-023` (`tracegate-db1fda64382e-INC-023-v0_naive`) citations. |
@@ -48,7 +48,7 @@
 | **4. Bonus: `Conversations`** | 48 live stitched conversations showing `3,187 -> 7,360 -> 13,127` vs `1,493 -> 2,240 -> 3,174` mean input tokens (`-75.8%` by Turn 3). |
 | **4. Bonus: `broken tool calls`** | `18` real live `InvalidTimeWindowError` tool failures (`11.1%` error rate) reduced to `0` (`-100%`) via preflight contract validation + fingerprinted circuit breaker. |
 | **4. Bonus: `wasted tokens`** | Cuts total live tokens by **`-67.3%`** (`950,042 -> 310,439`, eliminating a `3.06×` token bill) and estimated cost per resolved incident by **`-64.5%`** (`$0.01310 -> $0.00465`). |
-| **5. Required Demo (Working Link or Video)** | Zero-login static `web/` deployment + local live runner (`web/server.py`) + 90-second video walkthrough. |
+| **5. Required Demo (Working Link or Video)** | [Recorded live benchmark](https://lianweisq.github.io/tracegate-sentry/) with no sign-in and a local runner (`web/server.py`). |
 
 ---
 
@@ -59,5 +59,5 @@
 - [x] Sync all live metrics, trace IDs, and conversation IDs into `README.md`, `article/dev_to_submission.md`, `article/screenshot_shotlist.md`, and `docs/`.
 - [x] Verify `.env` is untracked/ignored and zero secrets, DSNs, or private org names exist in any tracked file.
 - [ ] Capture the 6 cropped Sentry UI screenshots per [`article/screenshot_shotlist.md`](../article/screenshot_shotlist.md) (strictly inner chart/waterfall area — no browser URL bar or top-left org icon).
-- [ ] Deploy `web/` to GitHub Pages or Cloudflare Pages and fill `[HOSTED-DEMO-URL]`, `[DEMO-VIDEO-URL]`, and `[REPO-URL]` in [`article/dev_to_submission.md`](../article/dev_to_submission.md).
+- [x] Include the GitHub Pages demo and repository links in [the DEV submission](../article/dev_to_submission.md).
 - [ ] Publish on DEV before **2026-12-27 23:59 PST (2026-12-28 15:59 BJT)** with tags `devchallenge`, `sentrychallenge`.

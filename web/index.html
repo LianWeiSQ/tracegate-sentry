@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>TraceGate — Sentry Agent Tracing A/B Waterfall Explorer</title>
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -29,7 +30,8 @@
         <span id="sentry-status-label">Static Demo Mode</span>
       </span>
       <button id="btn-judge-guide" class="btn" type="button">Judge Quick Guide</button>
-      <button id="btn-run-live" class="btn btn-primary" type="button">Run Live Incident</button>
+      <a id="run-locally" class="btn btn-primary" href="https://github.com/LianWeiSQ/tracegate-sentry#run-locally">Run locally</a>
+      <button id="btn-run-live" class="btn btn-primary" type="button" hidden>Run Live Incident</button>
     </div>
   </header>
 
@@ -225,9 +227,9 @@
       </div>
       <div class="modal-body" style="font-size: 13px; color: var(--text-muted);">
         <ol style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px;">
-          <li><strong style="color: var(--text);">Inspect the Executive Scorecard &amp; Trade-Offs:</strong> Compare total tokens, cost per resolved incident, P95 latency, broken tool calls, and RCA accuracy across all 24 3-turn conversations (72 turns)—including honest trade-offs where <code>v1</code> pays gate overhead or misses a raw-line edge case.</li>
-          <li><strong style="color: var(--text);">Filter by Pathology:</strong> Click any of the 3 pathology cards (<em>Blind 3-Route Fan-Out</em>, <em>Schema-Mismatch Retry Storms</em>, <em>Quadratic Multi-Turn Payload Bloat</em>) to isolate incidents that exhibit that exact failure mode.</li>
-          <li><strong style="color: var(--text);">Watch the Multi-Turn <code>Conversations</code> Curve:</strong> Compare Turn 1 &rarr; Turn 2 &rarr; Turn 3 <code>gen_ai.usage.input_tokens</code> explosion in <code>v0</code> against the flat compacted trajectory in <code>v1</code>.</li>
+          <li>Compare token usage, cost per correct diagnosis, P95 latency, failed tool calls and accuracy across 24 incidents per release. Each release has 72 turns.</li>
+          <li>Filter incidents with <em>Blind 3-Route Parallel Fan-Out</em>, <em>Schema-Mismatch Retries</em> or <em>Growing Conversation History</em>.</li>
+          <li>Select <code>INC-023</code> and compare input tokens over three turns. Did the smaller input also make turn three faster?</li>
           <li><strong style="color: var(--text);">Click Span Bars in the Side-by-Side Waterfall:</strong> Inspect amber redundant parallel <code>gen_ai.chat</code> calls, crimson <code>gen_ai.execute_tool</code> schema errors, and green <code>artifact://&lt;sha256&gt;</code> compacted outputs with PII redaction verified.</li>
           <li><strong style="color: var(--text);">Run Locally with Your Own Sentry DSN:</strong> Start <code>python3 web/server.py</code> with <code>SENTRY_DSN</code> set and click <em>Run Live Incident</em> to stream real spans into Sentry's <code>Explore &rarr; Agents</code> view.</li>
         </ol>

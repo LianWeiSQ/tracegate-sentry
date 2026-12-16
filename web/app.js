@@ -313,8 +313,21 @@
     return data;
   }
 
+  async function loadBundledBenchmark() {
+    const response = await fetch("./sample_benchmark.json", { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error(`Failed to load sample_benchmark.json (${response.status})`);
+    }
+    return normalizeBenchmark(await response.json());
+  }
+
   async function loadBenchmarkData() {
-    // 1. Try local Python server API first
+    // A project site owns only its own directory. Never probe the host's API or parent.
+    if (location.hostname.endsWith(".github.io") || new URL(".", location.href).pathname !== "/") {
+      return loadBundledBenchmark();
+    }
+
+    // The local Python server mounts the explorer at the origin root.
     try {
       const healthResp = await fetch("/api/health", { cache: "no-store" });
       if (healthResp.ok) {
@@ -334,7 +347,7 @@
       // Running in static mode (GitHub Pages / Cloudflare Pages / file server)
     }
 
-    // 2. Try relative ../artifacts/latest_benchmark.json (works on local static servers)
+    // A static server at the origin root may also serve a local benchmark.
     try {
       const artResp = await fetch("../artifacts/latest_benchmark.json", { cache: "no-store" });
       if (artResp.ok) {
@@ -345,16 +358,12 @@
       // Expected on static hosting when artifacts aren't published
     }
 
-    // 3. Fallback to bundled web/sample_benchmark.json
-    const sampleResp = await fetch("./sample_benchmark.json", { cache: "no-store" });
-    if (!sampleResp.ok) {
-      throw new Error(`Failed to load sample_benchmark.json (${sampleResp.status})`);
-    }
-    const json = await sampleResp.json();
-    return normalizeBenchmark(json);
+    return loadBundledBenchmark();
   }
 
   function updateHeaderBadges() {
+    document.getElementById("btn-run-live").hidden = !state.serverCapabilities.serverAvailable;
+    document.getElementById("run-locally").hidden = state.serverCapabilities.serverAvailable;
     state.sourceIsLive = state.data.mode === "live";
     state.sourceLabel = state.sourceIsLive ? `Live run · ${state.data.model}` : "Deterministic replay";
     const srcPill = document.getElementById("data-source-pill");

@@ -1,5 +1,7 @@
 # TraceGate
 
+[Explore all 24 incident pairs without signing in](https://lianweisq.github.io/tracegate-sentry/) · [View the source on GitHub](https://github.com/LianWeiSQ/tracegate-sentry)
+
 TraceGate compares two incident triage agents on the same 24 synthetic production incidents. An operator asks three questions per incident. What triggered the alert? Does the deploy explain the metrics? Does a canary support the intervention?
 
 Each turn produces a Sentry agent trace. The three turns share a conversation ID. A paired run gives you **48 conversations and 144 turn traces**, with a local waterfall even when Sentry is disconnected.
@@ -20,7 +22,7 @@ Alternatively, use `python3 -m venv .venv` and `python -m pip install -e '.[test
 
 ### Launch the interactive Web Demo UI
 
-Start the zero-dependency local explorer (auto-loads `artifacts/latest_benchmark.json` and falls back to `web/sample_benchmark.json` for static GitHub Pages / Cloudflare Pages hosting):
+GitHub Pages loads the recorded live run directly from `web/sample_benchmark.json`. To explore your own `artifacts/latest_benchmark.json` or run a new incident, start the local server.
 
 ```sh
 .venv/bin/python web/server.py --host 127.0.0.1 --port 8080
@@ -77,7 +79,7 @@ To send replay spans to Sentry without paying for a model, configure only the DS
 python -m tracegate.cli benchmark --mode replay --sentry-smoke
 ```
 
-The smoke command requires a DSN. It runs the first pair, writes `artifacts/sentry_smoke.json`, flushes the SDK and prints two conversation IDs and six trace IDs. Look up a printed ID with the [Sentry conversation filter](https://docs.sentry.io/api/explore/list-an-organizations-ai-conversations/) `gen_ai.conversation.id:"<conversation-id>"`. SDK flush alone cannot confirm ingestion.
+The smoke command requires a DSN. It runs the first pair, writes `artifacts/sentry_smoke.json`, flushes the SDK and prints two conversation IDs and six trace IDs. Use a printed ID in the [Sentry conversation filter](https://docs.sentry.io/api/explore/list-an-organizations-ai-conversations/). For example, the recorded run used `gen_ai.conversation.id:"tracegate-db1fda64382e-INC-014-v1_tracegate"`. SDK flush alone cannot confirm ingestion.
 
 For one paid live pair with a DSN and model key already configured in `.env`, run
 

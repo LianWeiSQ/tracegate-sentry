@@ -136,7 +136,12 @@ button {
 .pill.fixture .pill-dot { background: var(--amber); }
 .pill.sentry-on .pill-dot { background: var(--purple-bright); box-shadow: 0 0 8px var(--purple); }
 
+.btn[hidden] {
+  display: none;
+}
+
 .btn {
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
