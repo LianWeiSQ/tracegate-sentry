@@ -2,30 +2,30 @@
 
 ## 1. System Overview
 
-**TraceGate** is a reproducible A/B observability harness and multi-turn SRE incident triage agent built to demonstrate how **Sentry AI Agent Monitoring** uncovers production-grade failure modes that standard logging hides.
+**TraceGate** is a reproducible A/B observability harness and multi-turn SRE incident triage agent built to demonstrate how **Sentry AI Agent Monitoring (`sentry-sdk 3.1.0`)** uncovers production failure modes that final outputs alone hide.
 
-The repository compares two agent implementations across the same **24 three-turn SRE incident conversations (72 turns per variant, 144 total turns)**:
+The repository compares two Sentry-isolated releases across the same **24 synthetic three-turn SRE incidents** (**48 conversations, 144 turn traces, 581 live model calls, 1,040 GenAI spans** in recorded live run `db1fda64382e` on `deepseek-v4.1-flash-1214`):
 
-1. **`incident-triage-v0-naive`**: Baseline multi-turn incident responder exhibiting three classic LLM-agent pathologies (blind parallel specialist fan-out, unvalidated tool-schema retry storms, and raw multi-KB JSON history accumulation).
-2. **`incident-triage-v1-tracegate`**: Hardened responder engineered directly from Sentry span evidence (Complexity-Gated Adaptive Escalation, Pre-Execution Schema Contract + Fingerprinted Circuit Breaker, and `artifact://<sha256>` Tool Compaction).
+1. **`incident-triage-v0-naive` (`release:tracegate@v0`):** Baseline multi-turn responder exhibiting blind 3-route parallel analyst fan-out (`release`, `runtime`, `symptoms` + `judge`), raw tool dispatch against a legacy catalog with verbose traceback retries, and verbatim 12–18 KiB tool JSON history growth.
+2. **`incident-triage-v1-tracegate` (`release:tracegate@v1`):** Hardened responder engineered from Sentry span evidence—Complexity-Gated Adaptive Escalation (`44` fast / `28` escalated live turns), Pre-Execution Schema Contract + Fingerprinted Circuit Breaker (`18 -> 0` broken tools), and Content-Addressed `artifact://<sha256>` Tool Compaction with `read_artifact_slice` (`-75.8%` Turn-3 input tokens).
 
 ```mermaid
 flowchart LR
     subgraph Harness["Benchmark & Live Runner (src/tracegate)"]
-        DS["24 3-Turn SRE Incidents\n(72 turns, synthetic PII-free)"]
-        V0["incident-triage-v0-naive\n(Blind 3-Route + Raw History)"]
-        V1["incident-triage-v1-tracegate\n(Gate + Schema CB + Artifact Store)"]
-        ART[("Content-Addressed\nArtifact Store\nartifact://<sha256>")]
+        DS["24 3-Turn SRE Incidents\n(48 conversations / 144 traces, synthetic PII-free)"]
+        V0["tracegate@v0\nincident-triage-v0-naive\n(Blind 3-Route + Raw History)"]
+        V1["tracegate@v1\nincident-triage-v1-tracegate\n(Gate + Schema CB + Artifact Store)"]
+        ART[("Conversation-Local\nArtifact Store\nartifact://<sha256>")]
     end
 
-    subgraph Telemetry["Sentry Agent Tracing Pipeline"]
-        SDK["sentry-sdk\nGenAI Spans + conversation.id"]
-        SCRUB["before_send_transaction\nPII & Secret Scrubber"]
-        SENTRY["Sentry Cloud\nExplore -> Agents\n(Overview / Models / Tools / Conversations)"]
+    subgraph Telemetry["Sentry Agent Tracing Pipeline (sentry-sdk 3.1.0)"]
+        SCRUB["src/tracegate/privacy.py\nDeterministic Recursive Redactor"]
+        SDK["sentry-sdk 3.1.0\nSpan v2 + set_conversation_id\nIsolated Releases (v0 / v1)"]
+        SENTRY["Sentry Cloud (144/144 HTTP 200)\nExplore -> Agents\n(Overview / Models / Tools / Conversations)"]
     end
 
     subgraph Demo["Interactive Judge Demo (web/)"]
-        JSON["artifacts/latest_benchmark.json\n(fallback: web/sample_benchmark.json)"]
+        JSON["artifacts/latest_benchmark.json\n(synced to web/sample_benchmark.json)"]
         SRV["web/server.py\n(stdlib HTTP + POST /api/run-incident)"]
         UI["Static Web Explorer\n(Scorecard, Curve, Waterfall, Inspector)"]
     end
@@ -33,93 +33,70 @@ flowchart LR
     DS --> V0
     DS --> V1
     V1 <--> ART
-    V0 --> SDK
-    V1 --> SDK
-    SDK --> SCRUB --> SENTRY
+    V0 --> SCRUB
+    V1 --> SCRUB
+    SCRUB --> SDK --> SENTRY
     V0 --> JSON
     V1 --> JSON
     JSON --> SRV --> UI
-    JSON -. "Static hosting fallback" .-> UI
+    JSON -. "Static hosting (GitHub/Cloudflare Pages)" .-> UI
 ```
 
 ---
 
 ## 2. Sentry OpenTelemetry GenAI Span Hierarchy
 
-Every turn emits a 3-tier OpenTelemetry GenAI span tree stitched across turns by `gen_ai.conversation.id`:
+Every turn creates a fresh trace inside `sentry_sdk.isolation_scope()` with `sentry_sdk.ai.set_conversation_id(conversation_id)` and emits a 3-tier OpenTelemetry GenAI span tree:
 
 ```text
-gen_ai.invoke_agent  (transaction root; 1 per turn; carries gen_ai.conversation.id + turn totals)
-├── gen_ai.chat      (complexity_gate or specialist model call; carries gen_ai.request.model + token counts)
-├── gen_ai.execute_tool (tool execution; carries gen_ai.tool.name, scrubbed input/output, error.type on failure)
-└── gen_ai.chat      (final synthesizer or targeted reasoning call)
+gen_ai.invoke_agent  (is_segment=True root; 1 per turn; carries gen_ai.conversation.id + tracegate.* summary)
+├── gen_ai.chat      (planner / retry / parallel analysts [release, runtime, symptoms] / judge or fast)
+└── gen_ai.execute_tool (query_error_events, search_runbooks, fetch_git_blame_diff, inspect_service_metrics,
+                         read_artifact_slice, run_canary_check, draft_postmortem)
 ```
 
 ### Mandatory Span Attributes
 
-| Span Op | Core OpenTelemetry `gen_ai.*` Attributes | TraceGate Diagnostic Attributes |
+| Span Op (`sentry.op`) | Core OpenTelemetry `gen_ai.*` Attributes | TraceGate Diagnostic Attributes |
 |---|---|---|
-| `gen_ai.invoke_agent` | `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.conversation.id`, `gen_ai.usage.{input,output,total}_tokens` | `tracegate.incident_id`, `tracegate.turn_index`, `tracegate.broken_tool_calls`, `tracegate.pii_redacted` |
-| `gen_ai.chat` | `gen_ai.operation.name`, `gen_ai.system`, `gen_ai.request.model`, `gen_ai.conversation.id`, `gen_ai.usage.*` | `tracegate.route`, `tracegate.fanout_mode`, `tracegate.fanout_redundant`, `tracegate.complexity_tier` |
-| `gen_ai.execute_tool` | `gen_ai.operation.name`, `gen_ai.tool.name`, `gen_ai.tool.call.id`, `gen_ai.tool.input`, `gen_ai.tool.output`, `error.type` | `tracegate.schema_validated`, `tracegate.circuit_breaker_state`, `tracegate.compacted`, `tracegate.compaction_artifact_uri` |
+| `gen_ai.invoke_agent` | `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.conversation.id`, `gen_ai.provider.name`, `gen_ai.request.model` | `tracegate.mode`, `tracegate.turn`, `tracegate.incident_id`, `tracegate.gate`, `tracegate.hypothesis_routes`, `tracegate.preflight_error`, `tracegate.schema_hint`, `tracegate.breaker_open`, `tracegate.contract_fallback`, `tracegate.cause`, `tracegate.decision`, `tracegate.estimated_cost_usd` |
+| `gen_ai.chat` | `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.conversation.id`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.request.messages`, `gen_ai.response.text`, `gen_ai.usage.{input,output,total}_tokens`, `gen_ai.tool.definitions` | `tracegate.route`, `tracegate.retry`, `tracegate.estimated_usage` |
+| `gen_ai.execute_tool` | `gen_ai.operation.name`, `gen_ai.agent.name`, `gen_ai.conversation.id`, `gen_ai.tool.name`, `gen_ai.tool.input`, `gen_ai.tool.output`, `error.type` (when `status="error"`) | `tracegate.attempt`, `tracegate.args_hash`, `tracegate.raw_bytes` |
 
 ---
 
-## 3. Three Trace-Driven Architectural Interventions
+## 3. Three Trace-Driven Architectural Interventions (Live `db1fda64382e` Results)
 
-| Pathology Observed in Sentry | Sentry Signal | Intervention in `v1-tracegate` | Honest Trade-Off |
+| Pathology Observed in Sentry (`tracegate@v0`) | Live Sentry Signal | Intervention in `tracegate@v1` | Live Result & Honest Trade-Off |
 |---|---|---|---|
-| **1. Blind 3-Route Parallel Fan-Out** | 3 overlapping `gen_ai.chat` spans at `t≈40ms` on trivial SEV3 alerts (`Wasted Tokens`) | **Complexity-Gated Adaptive Escalation**: fast Turn-1 classifier routes SEV2/SEV3 to 1 specialist; only complex SEV1 escalates to 2 routes. | Adds **+145–195 ms** classification latency on Turn 1 for true SEV1 incidents before escalation. |
-| **2. Schema-Mismatch Retry Storms** | High error rate in `AI Agents -> Tools`; crimson `gen_ai.execute_tool` `invalid_argument` chains + repair LLM calls (`Broken Tool Calls`) | **Pre-Execution Schema Contract + Fingerprinted Circuit Breaker**: deterministic alias coercion & strict validation before tool execution; SHA-256 `(tool, service, error)` circuit breaker trips on first upstream 503. | Rejects malformed uncoercible calls deterministically instead of silently running partial queries; genuine upstream 503s still surface 1 honest circuit-breaker trip. |
-| **3. Quadratic Multi-Turn Payload Bloat** | Steep Turn 1 → Turn 2 → Turn 3 `gen_ai.usage.input_tokens` ramp in `Explore -> Agents -> Conversations` (`Conversations` + `Wasted Tokens`) | **Artifact-Pointer Tool Compaction (`artifact://<sha256>`)**: raw multi-KB JSON offloaded to content-addressed store; only a ~190-token structured digest + URI enters transcript history. | Rare low-frequency detail buried in raw logs (e.g., dual-SKU lock ordering in `INC-2026-020`) requires an explicit `read_artifact` dereference turn. |
+| **1. Blind 3-Route Parallel Fan-Out** | 3 overlapping `gen_ai.chat` spans (`release`, `runtime`, `symptoms`) + `judge` on every turn (`378` live model calls, `950,042` total tokens) | **Complexity-Gated Adaptive Escalation:** routine turns run 1 `fast` call; critical, conflicting, or failed-canary turns escalate to 2 analysts + `judge`. | Cut model calls `378 -> 203` (`-46.3%`) and P50 latency `8.23 s -> 3.97 s` (`2.07×` faster). **Trade-off:** `28/72` escalated turns still pay multi-analyst latency (`P95 18.38 s`), required because fast-only drops ablation accuracy from `24/24` to `20/24`. |
+| **2. Live Schema-Mismatch Retries** | `18` live `InvalidTimeWindowError` failures (`11.1%` tool error rate) on `query_error_events` + `22,125` retry tokens (e.g., `INC-014` trace `3305bf30a21e4ec49d251a52fed9f303`) | **Pre-Execution Schema Contract + Fingerprinted Circuit Breaker:** aligns planner to service schema, validates pre-dispatch, emits 1 hint, trips `breaker_open=true` on duplicate SHA-256 args (`INC-014` trace `024533e7a7164d1798362c7ec1c844dd`). | Cut broken tool calls **`18 -> 0`** (`-100%`) and retry tokens `22,125 -> 3,477` (`-84.3%`). **Trade-off:** `v1` still spends `3,477` retry tokens on one concise preflight hint before tripping the breaker. |
+| **3. Quadratic Multi-Turn Payload Bloat** | Mean input tokens grew `4.12×` across `Conversations`: `3,187 -> 7,360 -> 13,127` (`INC-023` hit `13,292` on Turn 3) | **Content-Addressed Artifact-Pointer Compaction (`artifact://<sha256>`)** + `read_artifact_slice` for bounded Turn-2 cohort lookups. | Flattened Turn-3 mean input to `3,174` (`-75.8%`) and `INC-023` Turn 3 to `3,998` (`-69.9%`). **Trade-off:** Escalated `INC-023` Turn 3 still took `21.13 s` vs `19.87 s` for `v0` due to output reasoning length, plus extra `read_artifact_slice` tool calls. |
 
 ---
 
 ## 4. PII & Secret Redaction Pipeline
 
-Because incident logs can contain sensitive operational identifiers, TraceGate enforces deterministic scrubbing (`src/tracegate/privacy.py`) before any prompt, tool argument, or tool result touches a span attribute or leaves the process:
+TraceGate enforces deterministic scrubbing (`src/tracegate/privacy.py`) before any prompt, tool argument, or tool result touches a span attribute or leaves the process:
 
-1. Explicit manual span instrumentation (`default_integrations=False`, `auto_enabling_integrations=False`) with `sentry-sdk 3.1.0` so no unscrubbed HTTP or auto-captured bodies leak into Sentry.
+1. Manual-only span instrumentation (`default_integrations=False`, `auto_enabling_integrations=False`) with `sentry-sdk 3.1.0` so no unscrubbed HTTP or auto-captured bodies leak into Sentry.
 2. Synthetic-only benchmark scenarios (`src/tracegate/scenarios.py`) with fictional operator identity (`oncall-07` / `Alex Ops`).
-3. Recursive `redact()` scrubber across dicts, lists, and strings neutralizing secret field names (`password`, `token`, `api_key`, `dsn`, `cookie`, etc.), `Bearer`/`Basic` auth headers (`[AUTH]`), key prefixes (`sk-`, `ghp_`, `AKIA`, `sntrys_`, etc. -> `[KEY]`), email addresses (`[EMAIL]`), IPv4 addresses (`[IP]`), and phone numbers (`[PHONE]`).
+3. Recursive `redact()` scrubber across dicts, lists, and strings neutralizing secret field names (`password`, `token`, `api_key`, `dsn`, `cookie`, etc.), `Bearer`/`Basic` auth headers (`[AUTH]`), key prefixes (`sk-`, `ghp_`, `AKIA`, `sntrys_`, etc. → `[KEY]`), email addresses (`[EMAIL]`), IPv4 addresses (`[IP]`), and phone numbers (`[PHONE]`).
 4. Verified automatically in `tests/test_telemetry.py` and `tests/test_tools.py` against captured `sentry-sdk 3.1.0` span envelopes.
 
 ---
 
 ## 5. Benchmark JSON Contract (`schema_version: 1`)
 
-The interactive frontend (`web/app.js`) and local server (`web/server.py`) consume `artifacts/latest_benchmark.json` (or fall back cleanly to `web/sample_benchmark.json`) using the following contract:
+`artifacts/latest_benchmark.json` (synced identically to `web/sample_benchmark.json` for static hosting) exposes:
 
-```json
-{
-  "schema_version": 1,
-  "generated_at": "ISO-8601 UTC timestamp",
-  "mode": "live | bundled-deterministic-fixture",
-  "dataset": "24 3-turn SRE incident conversations (72 turns)",
-  "summary": {
-    "v0_naive": { "total_tokens": 0, "cost_per_resolved_incident_usd": 0.0, "p95_latency_ms": 0, "broken_tool_calls": 0, "rca_accuracy_pct": 0.0 },
-    "v1_tracegate": { "total_tokens": 0, "cost_per_resolved_incident_usd": 0.0, "p95_latency_ms": 0, "broken_tool_calls": 0, "rca_accuracy_pct": 0.0 }
-  },
-  "conversations": [
-    {
-      "incident_id": "INC-2026-001",
-      "title": "...",
-      "service": "...",
-      "severity": "SEV1 | SEV2 | SEV3",
-      "complexity": "simple | moderate | complex",
-      "primary_pathology": "blind_fanout | retry_storm | context_bloat",
-      "v0_naive": { "conversation_id": "...", "turns": [{ "turn_index": 1, "trace_id": "...", "spans": [] }] },
-      "v1_tracegate": { "conversation_id": "...", "turns": [{ "turn_index": 1, "trace_id": "...", "spans": [] }] }
-    }
-  ]
-}
-```
-
-Frontend normalization in `web/app.js` computes missing `deltas`, infers span highlight classes (`error`, `redundant`, `compacted`, `circuit_breaker`) directly from OpenTelemetry attributes if omitted, and computes Turn 1–3 averages automatically—ensuring zero-friction compatibility with live Phase 2 runs.
+- Top-level metadata: `schema_version: 1`, `mode: "live"`, `model: "deepseek-v4.1-flash-1214"`, `provider: "deepseek"`, `sentry_sdk_version: "3.1.0"`, `pricing: { input_usd_per_million, output_usd_per_million }`.
+- `summary.v0_naive` and `summary.v1_tracegate` with `release`, `incidents`, `turns`, `rca_accuracy`, `resolved_incidents`, `total_input_tokens`, `total_output_tokens`, `total_tokens`, `estimated_cost_usd`, `cost_per_resolved_incident_usd`, `latency_p50_ms`, `latency_p95_ms`, `llm_calls`, `tool_calls`, `broken_tool_calls`, `wasted_retry_tokens`, `turn_input_tokens_avg`.
+- `conversations[]`: 48 entries (one per `incident_id` and `variant`), each with `conversation_id`, `release`, `turns[]` (`prompt`, `response`, `trace_id`, `latency_ms`, `input_tokens`, `output_tokens`, `broken_tool_calls`, `spans[]`).
 
 ---
 
 ## 6. Dual Deployment Model (Zero-Friction Judge Access)
 
-- **Static Hosting (GitHub Pages / Cloudflare Pages):** Serving `web/` directly works with zero backend and zero login. `web/app.js` probes `/api/health` → `../artifacts/latest_benchmark.json` → `./sample_benchmark.json` in order.
-- **Local Live Server (`python3 web/server.py`):** Uses only Python's standard library (`http.server.ThreadingHTTPServer`), serves `web/`, automatically serves `../artifacts/latest_benchmark.json` when present, and exposes `POST /api/run-incident` which dynamically imports `tracegate` (if installed) to execute live A/B incident traces and stream real spans to Sentry when `SENTRY_DSN` is configured.
+- **Static Hosting (GitHub Pages / Cloudflare Pages):** Serving `web/` directly works with zero backend and zero login, rendering the exact live `deepseek-v4.1-flash-1214` run from `web/sample_benchmark.json`.
+- **Local Live Server (`.venv/bin/python web/server.py --host 127.0.0.1 --port 8080`):** Uses only Python's standard library (`http.server.ThreadingHTTPServer`), serves `web/`, loads `../artifacts/latest_benchmark.json`, and exposes `POST /api/run-incident` to run a live `v0` vs `v1` incident pair via `src/tracegate` (flushing real spans to Sentry when `SENTRY_DSN` is set).

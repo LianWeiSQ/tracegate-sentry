@@ -3,72 +3,61 @@
 **Challenge Page:** `https://dev.to/challenges/sentry-2026-12-02`  
 **Official Rules:** `https://dev.to/page/sentry-2026-12-02-contest-rules`  
 **Submission Deadline:** **December 27, 2026 at 11:59 PM PST** (**December 28, 2026 at 15:59 BJT**)  
-**Prize Pool:** $3,000 USD total ($1,000 × 3 winners)
-
-This audit maps every mandatory rule, disqualification guardrail, and official judging criterion against TraceGate's repository deliverables so zero technical or procedural disqualifications can occur.
+**Prize Pool:** $3,000 USD total ($1,000 × 3 winners)  
+**Verified Live Run:** `db1fda64382e` on `deepseek-v4.1-flash-1214` (`144/144` HTTP 200 to Sentry Cloud, `48` Conversations, `581` live LLM calls, `1,040` GenAI spans, `sentry-sdk 3.1.0`)
 
 ---
 
 ## 1. Eligibility & Procedural Rules Audit
 
-| Rule Category | Official Requirement | TraceGate Compliance Status | Owner / Verification Action |
+| Rule Category | Official Requirement | TraceGate Compliance Status | Notes |
 |---|---|---|---|
-| **Age & Eligibility** | Entrants must be 18+ years old and in an eligible jurisdiction (void where prohibited). | **Verify before submit** | Confirm author's DEV account eligibility before publishing. |
-| **Entry Limit** | Maximum **one (1) submission per participant** (solo or team). | **Compliant** | Single DEV post for TraceGate; no duplicate entries. |
-| **Team Rules** | Solo or team of up to 4 members; single submission post listing all team members' DEV handles. | **Compliant (Solo / Team ready)** | Confirm final author/team handle list at top/footer of DEV post if collaborating. |
-| **Submission Deadline** | Published on DEV before `2026-12-27 23:59 PST` (`2026-12-28 15:59 BJT`). | **On track** | Target final publish ≥ 24 hours before deadline to avoid last-minute upload/DNS issues. |
-| **Required Tags** | Post must include `#devchallenge` and `#sentrychallenge` (max 4 tags total on DEV). | **Compliant** | Frontmatter in `article/dev_to_submission.md` sets `tags: devchallenge, sentrychallenge, ai, observability`. |
-| **Template Attribution** | Must include official challenge attribution link. | **Compliant** | Line 1 of `article/dev_to_submission.md`: `*This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*`. |
-| **Originality & Code Integrity** | Original work created for/adapted honestly for the challenge; no plagiarized third-party contest code or fabricated telemetry presented as live. | **Compliant** | 100% original TraceGate codebase; bundled fixture is explicitly labeled (`Bundled Benchmark Fixture`) in the UI until live Phase 2 Sentry run replaces `[DATA-SYNC]` fields. |
+| **Age & Eligibility** | Entrants must be 18+ years old and in an eligible jurisdiction (void where prohibited). | **Verify at publish** | Confirm DEV account eligibility before publishing. |
+| **Entry Limit** | Maximum **one (1) submission per participant** (solo or team). | **Compliant** | Single DEV post for TraceGate. |
+| **Team Rules** | Solo or team of up to 4 members; single submission post listing all team members' DEV handles. | **Compliant** | Confirm final author/team handle list at publish time. |
+| **Submission Deadline** | Published on DEV before `2026-12-27 23:59 PST` (`2026-12-28 15:59 BJT`). | **On track** | Live benchmark & article complete well ahead of deadline. |
+| **Required Tags** | Post must include `#devchallenge` and `#sentrychallenge` (max 4 tags total on DEV). | **Compliant** | `article/dev_to_submission.md` sets `tags: devchallenge, sentrychallenge, ai, observability`. |
+| **Template Attribution** | Must include official challenge attribution link. | **Compliant** | Line 1: `*This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*`. |
+| **Originality & Telemetry Integrity** | Original work with authentic, non-fabricated live Sentry telemetry. | **Compliant** | 100% original codebase; all metrics in `article/dev_to_submission.md`, `README.md`, `artifacts/latest_benchmark.json`, and `web/sample_benchmark.json` come directly from verified live run `db1fda64382e` (`144/144 HTTP 200`). |
 
 ---
 
 ## 2. Official Submission Template Sections Audit
 
-| Required Section | Present in `article/dev_to_submission.md`? | Phase 1 Status | Phase 2 Action Required |
+| Required Section | Present in `article/dev_to_submission.md`? | Status | Remaining Final-Publish Step |
 |---|---|---|---|
-| `## What I Built` | Yes | Complete | Final proofread against shipped `src/tracegate/` code. |
-| `## Demo` | Yes | Complete (instructions + slots) | Deploy `web/` to GitHub Pages / Cloudflare Pages, record 90s walkthrough video, replace `[DATA-SYNC]` URLs. |
-| `## Code` | Yes | Complete | Verify repo is **Public** with `MIT` license and replace `[DATA-SYNC]` repo URL. |
-| `## How I Traced My Agent with Sentry` | Yes | Complete | Verify `sentry_sdk` snippet matches final `src/tracegate/` implementation line-for-line. |
-| `## What the Traces Showed` — **1. Performance (latency/tokens/cost)** | Yes | Complete (`[DATA-SYNC]` table + honest trade-offs) | Sync exact live run metrics from `artifacts/latest_benchmark.json`. |
-| `## What the Traces Showed` — **2. What went wrong** | Yes | Complete (all 3 pathologies) | Verify cited incident IDs & error rates match live Sentry run. |
-| `## What the Traces Showed` — **3. How I fixed it** | Yes | Complete (all 3 fixes + code) | Confirm snippets match final `src/tracegate/` code. |
-| `## Traces and Screenshots` | Yes | Complete (6 structured slots) | Capture & attach all 6 PII-checked Sentry UI screenshots + live `trace_id` values. |
-| `## Bonus` | Yes | Complete (all 3 bonus themes) | Cross-check bonus metrics against live Sentry `Conversations`, `Tools`, and `Models` views. |
+| `## What I Built` | Yes | **Finalized** | None (synced with live `db1fda64382e` run). |
+| `## Demo` | Yes | **Ready for URLs** | Deploy `web/` to GitHub Pages / Cloudflare Pages & attach walkthrough video link. |
+| `## Code` | Yes | **Ready for URL** | Confirm public GitHub repo + MIT license & insert repo URL. |
+| `## How I Traced My Agent with Sentry` | Yes | **Finalized** | Matches `src/tracegate/telemetry.py` (`sentry-sdk 3.1.0`) and `privacy.py`. |
+| `## What the Traces Showed` — **1. Performance** | Yes | **Finalized** | Exact live `deepseek-v4.1-flash-1214` table (`950,042 -> 310,439` tokens `-67.3%`, `$0.3143 -> $0.1117` `-64.5%`, P50 `8.23 s -> 3.97 s`, P95 `34.57 s -> 18.38 s`) + honest trade-offs (`INC-023` Turn 3 `21.13 s` vs `19.87 s`). |
+| `## What the Traces Showed` — **2. What went wrong** | Yes | **Finalized** | Covers all 3 live pathologies with exact `INC-014` (`3305bf30a21e4ec49d251a52fed9f303`) and `INC-023` (`tracegate-db1fda64382e-INC-023-v0_naive`) citations. |
+| `## What the Traces Showed` — **3. How I fixed it** | Yes | **Finalized** | Exact `src/tracegate/agents.py` snippets + `INC-014` `v1` trace `024533e7a7164d1798362c7ec1c844dd` (`4.28 s` vs `10.93 s`, `0` broken tools). |
+| `## Traces and Screenshots` | Yes | **Ready for 6 PNGs** | Capture 6 cropped Sentry UI screenshots using `article/screenshot_shotlist.md` and upload to DEV. |
+| `## Bonus` | Yes | **Finalized** | Quantifies all 3 bonus pillars (`Conversations`, `broken tool calls`, `wasted tokens`) from live run `db1fda64382e`. |
 
 ---
 
 ## 3. Judging Criteria Alignment Matrix
 
-| Official Judging Criterion | How TraceGate Maximizes Score | Concrete Evidence |
-|---|---|---|
-| **1. Meaningful use of Sentry Agent Tracing** | Full OpenTelemetry GenAI span hierarchy (`gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`), exact token accounting (`gen_ai.usage.*`), model tracking (`gen_ai.request.model`), error attribution (`error.type`), and `gen_ai.conversation.id` stitching with PII redaction. | `article/dev_to_submission.md`, `docs/architecture.md`, `src/tracegate/` |
-| **2. How clearly the traces are explained** | Staff-SRE postmortem narrative linking exact Sentry views (`Overview`, `Models`, `Tools`, `AI Spans`, `Conversations`) to concrete root causes, quantitative A/B metrics, and **honest trade-offs** (gate latency tax on SEV1, artifact compaction edge case on `INC-2026-020`, honest upstream 503 circuit-breaker trip). | `article/dev_to_submission.md`, `article/screenshot_shotlist.md` |
-| **3. Originality & creativity** | Purpose-built production SRE multi-turn RCA benchmark (24 conversations / 72 turns) paired with an interactive **Sentry-style GenAI Span Waterfall Diff Explorer** that judges can explore in-browser with zero login friction *and* run locally against their own Sentry DSN. | `web/index.html`, `web/app.js`, `web/server.py` |
-| **4. Bonus: `Conversations`** | Dedicated multi-turn `gen_ai.conversation.id` grouping exposing Turn 1 → Turn 2 → Turn 3 quadratic input token growth and verifying flat compacted curves after `artifact://<sha256>`. | `web/` Token Curve panel + Shot 6 (`06_conversations_multiturn_bloat.png`) |
-| **4. Bonus: `broken tool calls`** | Explicit `gen_ai.execute_tool` `ToolSchemaValidationError` retry storm diagnosis and 97%+ error rate reduction via pre-execution schema contract + fingerprinted circuit breaker. | `web/` red error spans + Shot 3 (`03_ai_tools_error_rate.png`) & Shot 4 |
-| **4. Bonus: `wasted tokens`** | Exposes *two* separate token-waste mechanisms (blind 3-route parallel fan-out + quadratic raw-JSON history bloat) with exact per-turn and per-resolved-incident cost breakdown. | `web/` amber redundant spans + Shot 2 (`02_ai_models_token_cost.png`) |
-| **5. Required Demo (Working Link or Video)** | Delivers **both**: (a) zero-login static hosted interactive demo (`web/`), (b) local live-trace server (`python3 web/server.py`), and (c) 90-second video walkthrough slot. | `web/`, `article/dev_to_submission.md` (`## Demo`) |
+| Official Judging Criterion | TraceGate Live Evidence |
+|---|---|
+| **1. Meaningful use of Sentry Agent Tracing** | `sentry-sdk 3.1.0` Span v2 hierarchy (`gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`), `sentry_sdk.ai.set_conversation_id`, isolated releases (`tracegate@v0` / `tracegate@v1`), provider-reported usage across all `581` live calls, `144/144` HTTP 200 delivery. |
+| **2. How clearly the traces are explained** | Staff-SRE postmortem narrative citing real live trace IDs (`3305bf30a21e4ec49d251a52fed9f303`, `024533e7a7164d1798362c7ec1c844dd`), exact conversation IDs (`tracegate-db1fda64382e-INC-023-*`), and honest trade-offs (`INC-023` Turn 3 latency, `28/72` escalated turns, `20/24` fast-only ablation). |
+| **3. Originality & creativity** | Production-grade 24-incident / 3-turn SRE RCA benchmark paired with a zero-login static **Sentry-Style GenAI Span Waterfall Diff Explorer** (`web/`) backed by the exact live run. |
+| **4. Bonus: `Conversations`** | 48 live stitched conversations showing `3,187 -> 7,360 -> 13,127` vs `1,493 -> 2,240 -> 3,174` mean input tokens (`-75.8%` by Turn 3). |
+| **4. Bonus: `broken tool calls`** | `18` real live `InvalidTimeWindowError` tool failures (`11.1%` error rate) reduced to `0` (`-100%`) via preflight contract validation + fingerprinted circuit breaker. |
+| **4. Bonus: `wasted tokens`** | Cuts total live tokens by **`-67.3%`** (`950,042 -> 310,439`, eliminating a `3.06×` token bill) and estimated cost per resolved incident by **`-64.5%`** (`$0.01310 -> $0.00465`). |
+| **5. Required Demo (Working Link or Video)** | Zero-login static `web/` deployment + local live runner (`web/server.py`) + 90-second video walkthrough. |
 
 ---
 
-## 4. Security, Privacy & Disqualification Risk Guardrails
+## 4. Final Pre-Publish Gate Checklist
 
-- **No leaked secrets or DSNs:** Verify `git status` and all committed files (`web/`, `article/`, `docs/`, `artifacts/`) contain zero `SENTRY_DSN`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or personal tokens.
-- **No fabricated live telemetry:** Any numbers from the deterministic offline fixture MUST remain visibly labeled as fixture/offline until replaced by a verified live LLM + Sentry DSN run in Phase 2.
-- **Zero-error static demo:** Before publishing, confirm the hosted static link loads cleanly in an incognito browser with zero console errors and zero broken images/404s.
-
----
-
-## 5. Phase 2 Pre-Submission Release Gate Checklist
-
-Do **not** flip `published: true` on DEV until every item below is checked off:
-
-- [ ] Run full 24-conversation / 72-turn benchmark against live LLM + live `SENTRY_DSN`, producing fresh `artifacts/latest_benchmark.json`.
-- [ ] Copy/sync verified benchmark JSON (or publish `web/` with updated `web/sample_benchmark.json` from the live run) so the hosted static demo displays exact live numbers.
-- [ ] Capture all 6 screenshots from Sentry UI per [`article/screenshot_shotlist.md`](../article/screenshot_shotlist.md) and pass the PII & Secret Redaction Verification check.
-- [ ] Replace **every** `[LIVE-SENTRY-SYNC]` placeholder in [`article/dev_to_submission.md`](../article/dev_to_submission.md) (verify `grep -n "LIVE-SENTRY-SYNC" article/dev_to_submission.md` returns 0 lines).
-- [ ] Verify GitHub repo is Public, has an open-source license, and `README.md` matches the exact demo commands in the DEV post.
-- [ ] Test hosted Demo URL in a fresh incognito browser window and verify 90-second video plays without login walls.
+- [x] Execute full 24-incident live benchmark on `deepseek-v4.1-flash-1214` with `144/144` HTTP 200 to Sentry Cloud (`run db1fda64382e`).
+- [x] Sync `web/sample_benchmark.json` directly from `artifacts/latest_benchmark.json`.
+- [x] Sync all live metrics, trace IDs, and conversation IDs into `README.md`, `article/dev_to_submission.md`, `article/screenshot_shotlist.md`, and `docs/`.
+- [x] Verify `.env` is untracked/ignored and zero secrets, DSNs, or private org names exist in any tracked file.
+- [ ] Capture the 6 cropped Sentry UI screenshots per [`article/screenshot_shotlist.md`](../article/screenshot_shotlist.md) (strictly inner chart/waterfall area — no browser URL bar or top-left org icon).
+- [ ] Deploy `web/` to GitHub Pages or Cloudflare Pages and fill `[HOSTED-DEMO-URL]`, `[DEMO-VIDEO-URL]`, and `[REPO-URL]` in [`article/dev_to_submission.md`](../article/dev_to_submission.md).
 - [ ] Publish on DEV before **2026-12-27 23:59 PST (2026-12-28 15:59 BJT)** with tags `devchallenge`, `sentrychallenge`.
