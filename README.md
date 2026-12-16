@@ -30,6 +30,20 @@ GitHub Pages loads the recorded live run directly from `web/sample_benchmark.jso
 
 Open `http://127.0.0.1:8080` to inspect the Executive A/B Scorecard, Multi-Turn `Conversations` input token curve, side-by-side Sentry-style GenAI span waterfalls, and OpenTelemetry `gen_ai.*` span attributes. Clicking **Run Live Incident** calls `POST /api/run-incident` to run a fresh `v0_naive` vs `v1_tracegate` pair via `src/tracegate` (and flushes real spans to Sentry when `SENTRY_DSN` is set).
 
+## Four-Generation Closed-Loop Evolution (`@v0 -> @v1 -> @v2 -> @v3`)
+
+Beyond the initial paired Dev-24 `@v0`/`@v1` run, an independent blind evaluation harness ([`eval_loop/`](eval_loop/)) tested all four generations live on `deepseek-v4.1-flash-1214` + Sentry Cloud across **44 total multi-turn incidents** (`Dev-24` + `Hard-Holdout-12` + `Counter-Examples-8` = 132 turns per generation, `anti_cheat_passed=true`, `60/60` Sentry Cloud HTTP 200 on `tracegate-holdout@v3`):
+
+| Generation | All-44 RCA | Counter-Examples-8 | Decision Acc | Total Tokens | Tokens / Success | Turn P50 | Turn P95 | Broken Tools | Retry Tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `tracegate@v0` | 43/44 (97.7%) | 7/8 (87.5%) | 82% | 1,778,144 | 41,352 | 9.45 s | 30.95 s | 38 | 52,222 |
+| `tracegate@v1` | 41/44 (93.2%) | 5/8 (62.5%) | 75% | 606,781 | 14,800 | 4.63 s | 18.38 s | 0 | 15,930 |
+| `tracegate@v2` | 43/44 (97.7%) | 7/8 (87.5%) | 100% | 228,783 | 5,321 | 763 ms | 1.41 s | 0 | 0 |
+| **`tracegate@v3`** | **44/44 (100%)** | **8/8 (100%)** | **100%** | **157,309 (−91.2%)** | **3,575 (11.6×↓)** | **595 ms** | **1.09 s (28.3×↓)** | **0** | **0** |
+
+- **On `Dev-24` specifically:** `@v3` (`artifacts/latest_benchmark_v3.json`) dropped total tokens from `950,042` (`@v0`) to **`78,534` (`-91.7%` / `12.1×` fewer)**, P50/P95 latency to **`580 ms / 977 ms` (sub-second P95!)**, cost per resolved RCA to **`$0.00064`**, with **`0` broken tools**, **`0` retry tokens**, and **`24/24` (100%) RCA & decision accuracy**.
+- **Blind holdout proof (`CE-A3`):** Sentry Trace `8b26c14f37144731959b5bb6aef879aa` pinpointed `@v2`'s lone miss (judge overriding unanimous specialists); `@v3`'s evidence-backed consensus guard and separated canary verification resolved it cleanly in live Sentry Traces `0a11fc740c0742609dbb529335dc91db` (Turn 2) and `e002d0b7dcd74a8ebf61bc54807d75b2` (Turn 3). Full reports live in [`eval_loop/rounds/round_2_v3_report.md`](eval_loop/rounds/round_2_v3_report.md).
+
 ## Read the paired live benchmark
 
 The [recorded run](artifacts/latest_benchmark.json) used `deepseek-v4.1-flash-1214` on December 16, 2026, from 11:40:28 to 11:46:29 UTC. Both releases got all 24 final diagnoses right. **v1 used 67.3% fewer tokens, cut p95 turn latency by 46.8% and reduced failed tool executions from 18 to zero.**

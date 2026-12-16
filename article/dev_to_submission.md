@@ -1,7 +1,7 @@
 ---
-title: "TraceGate: How Sentry Agent Tracing Caught a 3.06× Token Bill and 18 Broken Tool Calls in an SRE Agent"
+title: "TraceGate: How Sentry Agent Tracing Caught a 3.06x Token Bill, Exposed a 5/8 Holdout Regression, and Drove an 11.3x Closed-Loop Win"
 published: false
-description: "Running 48 live multi-turn SRE incident conversations (144 traces, 1,040 GenAI spans) on deepseek-v4.1-flash-1214 through Sentry Agent Tracing exposed blind fan-out, 18 schema-mismatch tool failures, and 4.1× conversation bloat—and cut tokens by 67.3%."
+description: "Across 44 live multi-turn SRE incidents (132 turns/gen on deepseek-v4.1-flash-1214 + Sentry Cloud), Sentry Agent Tracing drove a 4-generation closed loop (@v0 -> @v1 -> @v2 -> @v3) from 1.78M tokens & 30.9s P95 down to 157k tokens (-91.2%), 1.09s P95 (28.3x faster), 0 broken tools, and 44/44 (100%) RCA accuracy."
 tags: devchallenge, sentrychallenge, ai, observability
 ---
 
@@ -9,32 +9,33 @@ tags: devchallenge, sentrychallenge, ai, observability
 
 ## What I Built
 
-**TraceGate** is a standalone, open-source **Multi-Turn Production Incident Triage & Root-Cause Analysis (RCA) Agent** built to put two releases of the same SRE workflow head-to-head inside **Sentry Agent Tracing (`sentry-sdk 3.1.0`)**:
+**TraceGate** is a standalone, open-source **Multi-Turn Production Incident Triage & Root-Cause Analysis (RCA) Agent**—paired with an independent blind evaluation harness (`eval_loop/`)—built to test whether **Sentry Agent Tracing (`sentry-sdk 3.1.0`)** can drive not just a one-shot cleanup, but a **multi-generation closed-loop engineering iteration (`@v0 -> @v1 -> @v2 -> @v3`)**.
 
-- `incident-triage-v0-naive` (`release:tracegate@v0`): the baseline pattern most teams ship first—raw LLM tool arguments passed directly to execution with verbose stack-trace retry loops, unconditional 3-route parallel analyst fan-out plus a judge on every turn, and complete 12–18 KiB tool JSON payloads appended verbatim into conversation history.
-- `incident-triage-v1-tracegate` (`release:tracegate@v1`): the trace-hardened release built directly from what Sentry's AI spans, tool error views, and multi-turn `Conversations` view exposed.
-
-Both releases run live against the exact same **24 synthetic production SRE incidents** (8 simple, 10 medium, 6 conflicting/ambiguous), each structured as a **3-turn on-call conversation**—producing **48 conversations, 144 real Sentry traces, 581 live model calls (including 165 native function calls), and 1,040 GenAI spans** on **`deepseek-v4.1-flash-1214`**:
-
+Every incident runs as a **3-turn on-call conversation** stitched under a shared `gen_ai.conversation.id`:
 1. **Turn 1 (Triage):** Alert arrives—plan `query_error_events`, inspect `search_runbooks`, form a provisional diagnosis.
 2. **Turn 2 (Correlation):** Operator asks whether the recent deploy explains the metrics—plan `fetch_git_blame_diff`, run `inspect_service_metrics` comparing the new revision against a matched control cohort.
-3. **Turn 3 (Mitigation):** Operator requests a safe canary verification—plan `run_canary_check`, decide `hold` vs `proceed`, and emit `draft_postmortem`.
+3. **Turn 3 (Mitigation):** Operator requests a safe canary check—plan `run_canary_check`, decide `hold` vs `proceed`, and emit `draft_postmortem`.
 
-Looking only at final RCA outputs, `tracegate@v0` looked completely healthy—both releases nailed **`24/24` (`100%`) final root causes**. **Sentry Agent Tracing revealed what final answers hid: `tracegate@v0` ran a `3.06×` token bill (`950,042` vs `310,439` tokens), triggered `18` real broken tool calls in production-style schema mismatches, took `2.07×` longer at P50 latency, and inflated Turn 3 mean input tokens to `13,127` tokens per turn.**
+We benchmarked all four generations live on **`deepseek-v4.1-flash-1214`** with full span delivery to **Sentry Cloud** across **44 total incidents (132 turns per generation)**:
+- **Dev-24** (24 core production incidents: 8 simple, 10 medium, 6 conflicting)
+- **Hard-Holdout-12** (12 unseen multi-signal production incidents)
+- **Counter-Examples-8** (8 blind adversarial traps specifically engineered to break naive compaction and routing—decoy headers burying critical evidence in payload tails, plus split-signal canary conflicts)
+
+Here is the real engineering twist that Sentry traces caught: **our first "optimized" release (`@v1`) looked great on Dev-24 (`-67.3%` tokens, `18 -> 0` broken tools, `24/24` RCA), yet secretly regressed to `5/8` (`62.5%`, and just `1/4` on Type-A decoy traps) on blind adversarial Counter-Examples!** Tracing those exact failures in Sentry drove two closed-loop rounds (`@v2` and `@v3`) that reached **`44/44` (`100%`) RCA accuracy—surpassing brute-force `@v0` (`43/44`)—at `11.3×` fewer tokens (`-91.2%`), `28.3×` faster P95 latency (`1.09 s` All-44; `977 ms` sub-second on Dev-24), `0` broken tool calls, and `0` retry tokens**, all passing an automated anti-cheat/anti-overfitting audit (`anti_cheat_passed=true`).
 
 ---
 
 ## Demo
 
-[Open the interactive TraceGate demo](https://lianweisq.github.io/tracegate-sentry/). You can inspect every turn of the recorded run without signing in or supplying an API key.
+[Open the interactive TraceGate 4-Generation Explorer](https://lianweisq.github.io/tracegate-sentry/). You can inspect the full **`@v0 -> @v1 -> @v2 -> @v3` All-44 Closed-Loop Scoreboard** and switch live between **`@v0 vs @v3`** and **`@v0 vs @v1`** span waterfalls and multi-turn token curves without signing in or supplying an API key.
 
 ### How Judges Can Test TraceGate in 60 Seconds
 
 **Option A — Hosted Interactive Waterfall Explorer (No Login Required):**
-1. Open the hosted demo link above (backed directly by the recorded live `deepseek-v4.1-flash-1214` run `db1fda64382e`). You immediately see the **Executive A/B Scorecard** (`tracegate@v0` vs `tracegate@v1` across all 48 conversations / 144 traces) plus an **Honest Engineering Trade-Offs** banner.
-2. Filter the incidents with *Blind 3-Route Parallel Fan-Out*, *Schema-Mismatch Retries* or *Growing Conversation History*. Start with **`INC-014`** (`stream-ingest`) and **`INC-023`** (`notification-hub`).
-3. Inspect the **Multi-Turn `Conversations` Input Token Curve** (`Turn 1 -> Turn 2 -> Turn 3`), toggling between the selected incident and the 24-incident average.
-4. Click any span bar in the **Side-by-Side Sentry-Style GenAI Span Waterfall** to inspect OpenTelemetry `gen_ai.*` attributes (`gen_ai.conversation.id`, `gen_ai.tool.name`, `error.type`, `tracegate.preflight_error`, `tracegate.breaker_open`, `artifact://4a11d9700f25`) and scrubbed payloads.
+1. Open the hosted demo link above. At the top, switch between **All-44**, **Dev-24**, **Hard-Holdout-12**, and **Counter-Examples-8** in the **4-Generation Closed-Loop Evolution Scoreboard** to see `@v1`'s `5/8` counter-example trap and `@v3`'s recovery to `44/44 (100%)`.
+2. Toggle the interactive explorer between **`@v0 vs @v3 (Final · -91.7% tok · 977ms P95)`** and **`@v0 vs @v1 (Phase 1 · -67.3% tok)`**.
+3. Filter incidents with *Blind 3-Route Parallel Fan-Out*, *Schema-Mismatch Retries*, or *Growing Conversation History*—inspect **`INC-014`** (`stream-ingest`) and **`INC-023`** (`notification-hub`).
+4. Click any span bar in the **Side-by-Side Sentry-Style GenAI Span Waterfall** to inspect OpenTelemetry `gen_ai.*` and `tracegate.*` attributes and scrubbed payloads.
 
 **Option B — Run Locally & Stream Real Spans to Your Own Sentry Project:**
 ```bash
@@ -42,13 +43,13 @@ git clone https://github.com/LianWeiSQ/tracegate-sentry.git
 cd tracegate-sentry
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -e '.[test]'
-pytest -q
+pytest -q  # 110 tests covering v0-v3, redaction, contracts, anti-cheat & Sentry envelopes
 
-# Launch the zero-dependency interactive Web Demo UI (auto-loads artifacts/latest_benchmark.json)
+# Launch the zero-dependency interactive Web Demo UI (auto-loads artifacts/latest_benchmark.json + v3)
 .venv/bin/python web/server.py --host 127.0.0.1 --port 8080
-# Open http://127.0.0.1:8080 and click "Run Live Incident" to run POST /api/run-incident
+# Open http://127.0.0.1:8080
 
-# To run a paid live pair, create .env and fill in your DSN and model settings first.
+# Or validate a live incident pair against your own Sentry DSN + LLM key in .env:
 cp .env.example .env
 .venv/bin/python -m tracegate.cli preflight
 ```
@@ -57,26 +58,24 @@ cp .env.example .env
 
 ## Code
 
-[Browse the source and recorded benchmark on GitHub](https://github.com/LianWeiSQ/tracegate-sentry).
-
 {% github LianWeiSQ/tracegate-sentry %}
 
 Key modules:
-- `src/tracegate/telemetry.py` & `src/tracegate/privacy.py` — `sentry-sdk 3.1.0` GenAI span orchestration (`gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`, `sentry_sdk.ai.set_conversation_id`, isolated `tracegate@v0` / `tracegate@v1` releases) and deterministic recursive PII/secret redaction.
-- `src/tracegate/agents.py` & `src/tracegate/tools.py` — `v0-naive` vs `v1-tracegate` triage policies, strict Pydantic tool contracts, canonical SHA-256 argument fingerprinting + circuit breaker, and content-addressed `artifact://` store with `read_artifact_slice`.
-- `src/tracegate/benchmark.py` & `src/tracegate/cli.py` — 24-incident / 48-conversation A/B runner exporting `schema_version: 1` JSON (`artifacts/latest_benchmark.json`), `preflight`, `--sentry-smoke`, and `--mode live` OpenAI-compatible execution with Sentry HTTP 200 delivery verification.
-- `web/` — Standalone static + local-live interactive GenAI Span Waterfall Explorer (`web/server.py`, `web/index.html`, `web/app.js`, `web/styles.css`, `web/sample_benchmark.json`).
-- `tests/` — Automated pytest suite capturing real `sentry-sdk 3.1.0` span envelopes via a custom transport, verifying PII scrubbing, tool boundary contracts, release isolation, and exact span-to-summary reconciliation.
+- `src/tracegate/telemetry.py` & `src/tracegate/privacy.py` — `sentry-sdk 3.1.0` Span v2 instrumentation (`gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`, `sentry_sdk.ai.set_conversation_id`, isolated releases `tracegate@v0`..`@v3`) and deterministic recursive PII/secret redactor.
+- `src/tracegate/agents.py`, `src/tracegate/tools.py`, `src/tracegate/evidence.py`, `src/tracegate/v2.py`, `src/tracegate/v3.py` — All four agent generations, Pydantic tool contracts, canonical SHA-256 argument fingerprinting + circuit breaker, anomaly-anchored deep evidence indexing, consensus guard, and separated canary verification.
+- `eval_loop/` — Independent blind evaluator (`Unseen-20`: 12 Hard-Holdout + 8 Counter-Examples), automated trace doctor, anti-cheat diff auditor (`anti_cheat_passed=true`), and Round 1 / Round 2 promotion reports.
+- `web/` — Standalone static + local-live 4-generation GenAI Span Waterfall Explorer deployed to GitHub Pages.
+- `tests/` — 110 automated pytest tests verifying real `sentry-sdk 3.1.0` envelopes, PII scrubbing, tool boundaries, and exact span-to-summary reconciliation.
 
 ---
 
 ## How I Traced My Agent with Sentry
 
-TraceGate instruments every turn manually with **`sentry-sdk 3.1.0`** (disabling duplicate auto-instrumentation so every span in Sentry maps 1-to-1 to our agent waterfall) and isolates `v0` and `v1` using separate Sentry releases (`release:tracegate@v0` and `release:tracegate@v1`).
+TraceGate instruments every turn manually with **`sentry-sdk 3.1.0`** (disabling duplicate auto-instrumentation so every span in Sentry maps 1-to-1 to our agent waterfall) and isolates every generation with an explicit Sentry release (`release:tracegate@v0`, `@v1`, `@v2`, `@v3`, and `tracegate-holdout@v3`).
 
 ### 1. Explicit SDK Initialization + Deterministic Recursive PII Redaction
 
-Before recording prompts, tool arguments or tool outputs on spans, `src/tracegate/privacy.py` recursively scrubs credentials, authorization headers, API keys, email addresses, IPv4 addresses and phone numbers.
+Before any prompt, tool argument, or tool output touches a span attribute, `src/tracegate/privacy.py` recursively scrubs dicts, lists, and strings for secret field names (`password`, `token`, `api_key`, `dsn`, `cookie`), `Bearer`/`Basic` auth headers (`[AUTH]`), key prefixes (`sk-`, `ghp_`, `AKIA`, `sntrys_` → `[KEY]`), emails (`[EMAIL]`), IPv4 addresses (`[IP]`), and phone numbers (`[PHONE]`):
 
 ```python
 import os
@@ -91,7 +90,6 @@ def init_sentry(release: str | None = None, **options) -> bool:
         release=release,
         traces_sample_rate=1.0,
         data_collection={"gen_ai": {"inputs": True, "outputs": True}, "user_info": True},
-        # Only explicit, scrubbed spans. Avoid duplicate HTTP and model instrumentation.
         default_integrations=False,
         auto_enabling_integrations=False,
         transport_queue_size=512,
@@ -102,7 +100,7 @@ def init_sentry(release: str | None = None, **options) -> bool:
 
 ### 2. One Root `gen_ai.invoke_agent` per Turn + `set_conversation_id` Stitching
 
-Each operator turn starts a fresh trace inside `sentry_sdk.isolation_scope()` with `sentry_sdk.ai.set_conversation_id(self.conversation_id)` and explicit `gen_ai.conversation.id` attributes on every span. In `sentry-sdk 3.1.0`, `sentry.op` is set in start attributes (`gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`), and concurrent `asyncio.gather` hypothesis routes explicitly share the same `parent_span` so they render as overlapping sibling bars in Sentry's waterfall:
+Each turn starts a fresh trace inside `sentry_sdk.isolation_scope()` with `sentry_sdk.ai.set_conversation_id(self.conversation_id)` and explicit `gen_ai.conversation.id` attributes on every span. In `sentry-sdk 3.1.0`, `sentry.op` is passed in start attributes (`gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`), and parallel hypothesis routes share the same `parent_span` so they overlap visually in Sentry's waterfall:
 
 ```python
 with sentry_sdk.isolation_scope():
@@ -110,153 +108,106 @@ with sentry_sdk.isolation_scope():
     sentry_sdk.ai.set_conversation_id(self.conversation_id)
     sentry_sdk.set_user({"id": self.operator_id, "username": self.operator_name})
     with self.step("invoke_agent", self.agent) as root:
-        # Child spans pass sentry.op=("gen_ai.chat" | "gen_ai.execute_tool"),
-        # gen_ai.operation.name, gen_ai.agent.name, gen_ai.conversation.id,
-        # gen_ai.request.model, gen_ai.usage.{input,output,total}_tokens,
-        # gen_ai.tool.name, and status="error" + error.type on tool failure.
         yield root
 ```
 
-During our live benchmark run (`run db1fda64382e`, December 16, 2026, 11:40:28–11:46:29 UTC), **Sentry Cloud returned `HTTP 200` for all `144/144` trace IDs** across both releases (`1,040` total spans).
+Sentry Cloud confirmed **`144/144` HTTP 200** on the paired Dev-24 `@v0`/`@v1` run (`db1fda64382e`, `1,040` spans) and **`60/60` HTTP 200** on the blind `Unseen-20` `tracegate-holdout@v3` promotion run.
 
 ---
 
 ## What the Traces Showed
 
-### 1. Performance (Latency, Tokens, and Cost)
+### 1. Performance Across All 4 Generations (`All-44` & `Dev-24` Live Results)
 
-Every metric below comes directly from the **live `deepseek-v4.1-flash-1214` paired run** (`artifacts/latest_benchmark.json`, `run db1fda64382e`, 48 conversations / 144 traces / 581 live model calls with provider-reported usage / 1,040 spans, estimated at `$0.15 / $0.60` per 1M input/output tokens):
+Every number below comes from real live **`deepseek-v4.1-flash-1214`** runs with provider-reported usage and Sentry Cloud delivery (estimated at `$0.15 / $0.60` per 1M input/output tokens):
 
-| Metric (24 Live Incidents / 72 Turns per Release) | `tracegate@v0` (`v0-naive`) | `tracegate@v1` (`v1-tracegate`) | Delta |
-|---|---:|---:|---:|
-| **Total Tokens** | `950,042` | `310,439` | **`-67.3%`** (`3.06×` → `1×`) |
-| **Input Tokens** | `568,180` | `165,784` | **`-70.8%`** |
-| **Output Tokens** | `381,862` | `144,655` | **`-62.1%`** |
-| **Mean Input Tokens (Turn 1 → 2 → 3)** | `3,187 → 7,360 → 13,127` | `1,493 → 2,240 → 3,174` | **`-75.8%` by Turn 3** |
-| **Estimated Total Cost (USD)** | `$0.3143` | `$0.1117` | **`-64.5%`** |
-| **Cost per Resolved Incident (USD)** | `$0.01310` | `$0.00465` | **`-64.5%`** |
-| **Turn Latency P50** | `8.23 s` (`8,228 ms`) | `3.97 s` (`3,970 ms`) | **`-51.8%`** (`2.07×` faster) |
-| **Turn Latency P95** | `34.57 s` (`34,567 ms`) | `18.38 s` (`18,379 ms`) | **`-46.8%`** |
-| **Model Calls (`gen_ai.chat`)** | `378` | `203` | **`-46.3%`** |
-| **Executed Tools (`gen_ai.execute_tool`)** | `162` | `153` | **`-5.6%`** |
-| **Broken Tool Calls (`status="error"`)** | `18` (`11.1%`) | `0` (`0.0%`) | **`-100%`** |
-| **Retry Tokens** | `22,125` | `3,477` | **`-84.3%`** |
-| **Final RCA Accuracy** | `24/24 (100%)` | `24/24 (100%)` | `0.0 pp` (fast-only ablation: `20/24`) |
+#### Four-Generation Closed-Loop Scoreboard (`All-44`: Dev-24 + Hard-Holdout-12 + Counter-Examples-8, 132 Turns/Gen)
 
-#### Honest Engineering Trade-Offs (What the Live Traces Also Caught)
+| Generation | All-44 RCA | Counter-Examples-8 | Decision Acc | Total Tokens | Tokens / Success | Turn P50 | Turn P95 | Broken Tools | Retry Tokens |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`@v0` Naive** | `43/44` (`97.7%`) | `7/8` (`87.5%`) | `82%` | `1,778,144` | `41,352` | `9.45 s` | `30.95 s` | `38` | `52,222` |
+| **`@v1` Phase 1** | `41/44` (`93.2%`) | **`5/8` (`62.5%`!)** | `75%` | `606,781` | `14,800` | `4.63 s` | `18.38 s` | `0` | `15,930` |
+| **`@v2` Loop R1** | `43/44` (`97.7%`) | `7/8` (`87.5%`) | `100%` | `228,783` | `5,321` | `763 ms` | `1.41 s` | `0` | `0` |
+| **`@v3` Loop R2** | **`44/44` (`100%`)** | **`8/8` (`100%`)** | **`100%`** | **`157,309` (`-91.2%`)** | **`3,575` (`11.6×`↓)** | **`595 ms`** | **`1.09 s` (`28.3×`↓)** | **`0`** | **`0`** |
 
-Real traces never look like cherry-picked marketing slides. Three concrete trade-offs showed up in our live run:
-1. **Lower input volume did not guarantee lower latency on every single turn (`INC-023`):** On Turn 3 of `INC-023` (`notification-hub`), `v1`'s compacted input was **`3,998` tokens** versus **`13,292` tokens** for `v0` (`-69.9%`). Yet because Turn 3 escalated into multi-analyst adjudication, `v1` still took **`21.13 s`** (`ce32d6dc0511474c9dffa4885c08fba3`) versus **`19.87 s`** for `v0` (`95c060c9621441788a13384c7523dcc2`). Output token generation dominated wall-clock time on that turn.
-2. **Escalation latency tax is the price of accuracy:** `44` of `72` live turns in `v1` took the single fast path, while `28` critical or conflicting turns escalated to 2 analysts + judge (keeping P95 at `18.38 s`). Our deterministic ablation (`tests/test_benchmark.py`) proved why we kept escalation: forcing the fast path on every turn drops RCA accuracy from **`24/24` down to `20/24`**.
-3. **Zero broken tools ≠ zero retry tokens:** `v1` eliminated all 18 live `gen_ai.execute_tool` failures (`0` broken calls), while still spending **`3,477` retry tokens** giving the planner one concise preflight schema hint before opening the duplicate-argument breaker.
+#### Core `Dev-24` Live Comparison (`@v0` → `@v1` → `@v3`, 72 Turns per Generation)
 
----
-
-### 2. What Went Wrong
-
-Inspecting `release:tracegate@v0` inside Sentry exposed **three compounding failure modes**:
-
-#### Pathology #1 — Blind 3-Route Parallel Fan-Out (`Wasted Tokens`)
-Every single `v0` turn launched **three parallel specialist `gen_ai.chat` spans** (`release`, `runtime`, `symptoms`) starting at the same timestamp, followed by a fourth `judge` synthesis span—even on routine, single-signal incidents. Across 72 turns, `tracegate@v0` made **`378` live model calls** (`381,862` output tokens alone!) whereas `tracegate@v1` solved the same 24 incidents in **`203` model calls** (`-46.3%`).
-
-#### Pathology #2 — Live Schema-Mismatch Retry Storms (`Broken Tool Calls`)
-In **`Dashboards -> AI Agents -> Tools`**, `query_error_events` lit up with **`18` genuine live errors (`11.1%` tool error rate)** across 18 distinct incidents—every single one an `InvalidTimeWindowError`. Clicking into **`INC-014` (`stream-ingest`, Turn 1 trace `3305bf30a21e4ec49d251a52fed9f303`)** showed exactly why:
-- Both planners received alert timestamps plus a saved dashboard filter mentioning `time_window=last_1h`.
-- `v0`'s legacy tool catalog still advertised `time_window` as an alternative to `start_ts`/`end_ts`, while the actual backend rejected redundant window parameters.
-- The live model sent both ISO timestamps and `time_window=last_1h`, hit `status="error"` (`InvalidTimeWindowError`), received a verbose Python stack trace + full schema back in context, retried, and then still fanned out across 3 analysts + judge—stretching Turn 1 to **`10.93 s`** and burning **`22,125` retry tokens** fleet-wide.
-
-#### Pathology #3 — Quadratic Multi-Turn Payload Bloat (`Conversations` + `Wasted Tokens`)
-Opening a stitched `gen_ai.conversation.id` in **`Explore -> Agents -> Conversations`** (`tracegate-db1fda64382e-INC-023-v0_naive`) exposed the steepest token ramp of all. Because `v0` appended raw 12–18 KiB `query_error_events` and `fetch_git_blame_diff` JSON arrays verbatim into conversation history, input tokens compounded across every turn:
-- **Turn 1 mean input:** `3,187` tokens
-- **Turn 2 mean input:** `7,360` tokens (`2.31×` Turn 1)
-- **Turn 3 mean input:** `13,127` tokens (**`4.12×` Turn 1**; `INC-023` hit `13,292` input tokens on Turn 3 alone!)
+| Metric (`Dev-24`, 24 Incidents / 72 Turns) | `tracegate@v0` | `tracegate@v1` | `tracegate@v3` | `@v0 -> @v3` Delta |
+|---|---:|---:|---:|---:|
+| **Total Tokens** | `950,042` | `310,439` (`-67.3%`) | **`78,534`** | **`-91.7%` (`12.1×`↓)** |
+| **Input / Output Tokens** | `568,180 / 381,862` | `165,784 / 144,655` | **`70,382 / 8,152`** | **`-87.6% / -97.9%`** |
+| **Mean Input Tokens (Turn 1 → 2 → 3)** | `3,187 → 7,360 → 13,127` | `1,493 → 2,240 → 3,174` | **`815 → 1,519 → 598`** | **`-95.4%` by Turn 3** |
+| **Est. Cost / Resolved RCA (USD)** | `$0.01310` | `$0.00465` (`-64.5%`) | **`$0.00064`** | **`-95.1%` (`20.3×`↓)** |
+| **Turn Latency P50 / P95** | `8.23 s / 34.57 s` | `3.97 s / 18.38 s` | **`580 ms / 977 ms`** | **`-93.0% / -97.2%` (`35.4×`↓)** |
+| **Model Calls (`gen_ai.chat`)** | `378` | `203` | **`150`** | **`-60.3%`** |
+| **Broken Tool Calls (`status="error"`)** | `18` (`11.1%`) | `0` | **`0`** | **`-100%`** |
+| **Retry Tokens** | `22,125` | `3,477` | **`0`** | **`-100%`** |
+| **Final RCA / Decision Accuracy** | `24/24` / `88%` | `24/24` / `75%` | **`24/24` / `100%`** | **`+12 pp` Decision Acc** |
 
 ---
 
-### 3. How I Fixed It
+### 2. What Went Wrong — Part 1 (`@v0` Baseline) & Part 2 (`@v1` & `@v2` Blind Stress Test!)
 
-Each fix in `release:tracegate@v1` mapped directly to a span anomaly we observed in Sentry:
+#### Part 1: Three Pathologies Exposed in `tracegate@v0`
+1. **Blind 3-Route Parallel Fan-Out (`Wasted Tokens`):** Every `@v0` turn launched three parallel specialist `gen_ai.chat` spans (`release`, `runtime`, `symptoms`) plus a fourth `judge` call—`378` live model calls on Dev-24 (`950,042` tokens; `1.78M` on All-44).
+2. **Live Schema-Mismatch Retry Storms (`Broken Tool Calls`):** In Sentry's Tools view, `query_error_events` failed **`18` times on Dev-24 (`38` times on All-44)** with `InvalidTimeWindowError`. On **`INC-014`** (`stream-ingest`, trace `3305bf30a21e4ec49d251a52fed9f303`), the live model sent both ISO timestamps and `time_window=last_1h`, triggered a verbose stack-trace retry, and stretched Turn 1 to **`10.93 s`**.
+3. **Quadratic Multi-Turn Payload Bloat (`Conversations` + `Wasted Tokens`):** In **`Explore -> Agents -> Conversations`** (`tracegate-db1fda64382e-INC-023-v0_naive`), appending raw 12–18 KiB payloads verbatim drove mean input tokens up `4.12×` (`3,187 → 7,360 → 13,127`; `INC-023` hit `13,292` on Turn 3).
 
-#### Fix #1 — Complexity-Gated Adaptive Escalation (`src/tracegate/agents.py`)
-A deterministic gate inspects severity, signal conflict (`event_signal` vs `metric_signal`), and canary error rates before fanning out:
+#### Part 2: The Blind Holdout Twist — How Sentry Traces Caught `@v1` Regressing to `5/8`!
+If we had stopped after `@v1`, we would have shipped a **hidden regression**:
+- **Why `@v1` dropped to `5/8` on Counter-Examples (`1/4` on Type-A traps!):** Our independent blind evaluator (`eval_loop/`) introduced adversarial incidents where benign decoy log headers filled the first ~850 bytes of the payload, pushing the real anomaly signature into the tail. `@v1`'s fixed-prefix `artifact://` digest silently truncated the tail clue!
+- **Why `@v1` still had `18.38 s` P95 latency:** On `INC-023` Turn 3 (`ce32d6dc0511474c9dffa4885c08fba3`), `@v1` cut input tokens `69.9%` (`13,292 → 3,998`), yet **still took `21.13 s` vs `19.87 s` for `@v0`** because unconstrained reasoning output tokens dominated wall-clock latency!
+- **Why `@v2` still missed 1 case (`CE-A3`):** After Loop Round 1 (`@v2`) fixed `CE-A1` and `CE-A2` (reaching `43/44` and `1.41 s` P95), Sentry Trace **`8b26c14f37144731959b5bb6aef879aa`** revealed the exact final bug: on `CE-A3` (`HOL-103`), both specialist analysts and matched cohort evidence unanimously pointed to `deploy`, yet the `@v2` judge hallucinated an override back to `dependency`, locking Turn 3 into a stale canary target!
 
-```python
-def gate(signals: dict, severity: str) -> str:
-    if severity == "critical":
-        return "critical"
-    event, metric = signals.get("event_signal"), signals.get("metric_signal")
-    if event and metric and event != metric:
-        return "conflict"
-    if signals.get("canary_error_pct", 0) >= 1:
-        return "conflict"
-    return "routine"
-```
+---
 
-Routine turns (`44/72` in live) take a single `fast` synthesis route; critical or conflicting turns (`28/72`) escalate to `release` + `runtime` analysts plus `judge` adjudication—preserving `24/24` RCA accuracy (including real live belief revision on `INC-004` `mail-relay`, which flipped `dependency -> deploy -> dependency` after a failed rollback canary).
+### 3. How I Fixed It (Two Closed-Loop Rounds: `@v1` → `@v2` → `@v3`)
 
-#### Fix #2 — Pre-Execution Schema Contract + Fingerprinted Circuit Breaker (`src/tracegate/agents.py`, `src/tracegate/tools.py`)
-`v1` aligns the planner to the current service schema, validates arguments against strict Pydantic contracts *before* dispatch, hashes canonical `(tool, args)` with SHA-256 (`fingerprint`), gives at most one concise `tracegate.schema_hint`, opens `tracegate.breaker_open=True` on repeated arguments, and falls back to authoritative alert fields:
+- **Phase 1 (`@v1` — Complexity Gate + Schema Contract + `artifact://` Compaction):** Replaced blind 3-route fan-out with `gate(signals, severity)`, validated tool calls pre-dispatch with SHA-256 argument fingerprinting (`INC-014` trace `024533e7a7164d1798362c7ec1c844dd` caught `InvalidPatternError` pre-execution, dropping Turn 1 from `10.93 s → 4.28 s` with `0` failed tools), and offloaded raw blobs to `artifact://<sha256>`.
+- **Closed-Loop Round 1 (`@v2` — Anomaly-Anchored Evidence Index + Bounded Non-Thinking Completions + Canonical Preflight):** Replaced prefix truncation with `src/tracegate/evidence.py` (an anomaly-anchored deep index scanning full arrays for tail outliers, onset order, and matched revision cohorts before digesting), switched to bounded non-thinking structured completions (cutting output tokens by `>95%` and dropping P95 from `18.38 s → 1.41 s`), and enforced canonical preflight contracts (`retry tokens: 15,930 → 0`, decision consistency `100%`).
+- **Closed-Loop Round 2 (`@v3` — Evidence-Backed Consensus Guard + Separated Canary Verification):** Directly guided by Sentry Trace `8b26c14f37144731959b5bb6aef879aa`, `src/tracegate/v3.py` added a deterministic consensus guard (preventing the judge from overriding unanimous evidence-backed specialists) and separated Turn-3 canary safety verification from root-cause attribution. In live Sentry Trace **`0a11fc740c0742609dbb529335dc91db`** (`CE-A3` Turn 2: `consensus_guard_applied: true`, `cause_source: consensus`) and **`e002d0b7dcd74a8ebf61bc54807d75b2`** (`CE-A3` Turn 3: `canary_target: deploy`, `canary_passed: true`), `@v3` nailed **`CE-A3`**, hitting **`44/44` (`100%`) RCA**, **`100%` decision accuracy**, **`157,309` tokens (`-91.2%`)**, and **`1.09 s` P95 (`28.3×` faster)**—verified clean by the automated anti-cheat diff gate (`0` forbidden matches across `259` added lines).
 
-```python
-key = fingerprint(tool, args)
-if self.adaptive and key in seen:
-    self.root.attributes["tracegate.breaker_open"] = True
-    break
-seen.add(key)
-if self.adaptive:
-    self.tools.validate(tool, args)  # Never dispatches a broken tool call
-return self.execute(tool, args, attempt)
-```
-
-On **`INC-014` (`stream-ingest`, Turn 1 trace `024533e7a7164d1798362c7ec1c844dd`)**, the live model actually tried an unescaped regex `UnknownField[19]` twice—and `v1` caught it pre-execution (`tracegate.preflight_error=InvalidPatternError`, `tracegate.breaker_open=true`), completing Turn 1 in **`4.28 s`** vs **`10.93 s`** with **`0` failed tool spans**!
-
-#### Fix #3 — Content-Addressed Artifact-Pointer Compaction
-Scrubbed tool returns are stored in a conversation-local content-addressed store using the first 12 hexadecimal digits of each payload’s SHA-256 hash, keeping inline history digests under `350` tokens. When an escalated Turn-2 investigation needs matched revision cohorts, `v1` invokes `read_artifact_slice(artifact_id, "cohorts")` for bounded retrieval:
-
-```python
-if self.adaptive and name != "read_artifact_slice":
-    result = self.tools.artifacts.store(result)
-span.attributes["gen_ai.tool.output"] = encode(result)
-```
-
-Fleet-wide Turn 3 mean input dropped from **`13,127` to `3,174` tokens (`-75.8%`)**, and on `INC-023` (`notification-hub`), Turn 3 input dropped from **`13,292` to `3,998` tokens (`-69.9%`)**.
+#### Honest Engineering Trade-Offs
+1. **Local tool call volume increases (`162 → 250` on Dev-24):** `@v3` performs more deterministic, sub-15 ms local evidence-indexing and bounded `read_artifact_slice` calls to avoid passing raw payloads to the LLM—trading cheap local CPU hops for `12.1×` fewer LLM tokens and `35.4×` faster P95 latency.
+2. **Non-thinking structured output relies on deterministic evidence extraction:** Cutting output tokens from `381,862` (`@v0`) to `8,152` (`@v3`) requires clean structured evidence schemas; unstructured open-ended investigations without typed telemetry would need a higher output budget.
+3. **Blind adversarial testing was essential:** Without `eval_loop/`'s unseen Counter-Examples, `@v1`'s `24/24` Dev-24 score would have completely masked its `5/8` (`1/4` Type-A) tail-truncation failure mode.
 
 ---
 
 ## Traces and Screenshots
 
-All six views cover the same live run, `db1fda64382e`. You can follow the trace IDs in the [interactive explorer](https://lianweisq.github.io/tracegate-sentry/).
+All six screenshots below come directly from Sentry Cloud for live run `db1fda64382e` (and you can follow both `@v0/@v1` and `@v3` traces in the [interactive 4-generation explorer](https://lianweisq.github.io/tracegate-sentry/)). For the Round-2 `@v3` consensus-guard proof, inspect live Sentry Traces **`0a11fc740c0742609dbb529335dc91db`** (Turn 2) and **`e002d0b7dcd74a8ebf61bc54807d75b2`** (Turn 3) against `@v2`'s **`8b26c14f37144731959b5bb6aef879aa`**.
 
 ### 1. AI Agents Overview Dashboard (`release:tracegate@v0` vs `release:tracegate@v1`)
 ![Screenshot 1: Sentry AI Agents overview comparing both releases](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/01_agents_overview_dashboard.png)
-*Sentry `Dashboards -> AI Agents (Overview)` comparing `release:tracegate@v0` (`950,042` tokens, `8.23 s` P50, `18` broken tools) against `release:tracegate@v1` (`310,439` tokens, `3.97 s` P50, `0` broken tools) across `run db1fda64382e`.*
+*Sentry `Dashboards -> AI Agents (Overview)` comparing `release:tracegate@v0` (`950,042` tokens, `378` calls, `35 s` P95 peak) against `release:tracegate@v1` (`310,439` tokens, `203` calls, `18 s` P95 peak) across `run db1fda64382e`—before `@v2`/`@v3` drove Dev-24 all the way down to `78,534` tokens and `977 ms` P95.*
 
 ### 2. AI Models View — Exposing Blind Fan-Out Token Burn
 ![Screenshot 2: Sentry AI Models token distribution and call volume](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/02_ai_models_token_cost.png)
-*`Dashboards -> AI Agents -> Models` showing `deepseek-v4.1-flash-1214` call volume dropping from `378` to `203` (`-46.3%`) and total tokens dropping `-67.3%` after Complexity-Gated Adaptive Escalation.*
+*`Dashboards -> AI Agents -> Models` showing `deepseek-v4.1-flash-1214` call volume dropping from `378` to `203` (`-46.3%`) and total tokens dropping `-67.3%` in Phase 1 (and down to `150` calls / `78,534` tokens in `@v3`).*
 
 ### 3. AI Tools View — Pinpointing 18 Live `InvalidTimeWindowError` Failures
 ![Screenshot 3: Sentry AI Tools error rate for query_error_events](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/03_ai_tools_error_rate.png)
-*`Dashboards -> AI Agents -> Tools` isolating `query_error_events` failing `18` times (`11.1%` error rate) under `tracegate@v0` and dropping to `0` failures (`0.0%`) under `tracegate@v1`.*
+*`Explore -> Traces` (`span.op:gen_ai.execute_tool span.status:error`) isolating all `18` live Dev-24 `query_error_events` failures under `incident-triage-v0-naive` (`0` under `@v1`, `@v2`, and `@v3`).*
 
 ### 4. Span Waterfall (`tracegate@v0`) — `INC-014` Broken Tool + 3-Route Parallel Fan-Out
 ![Screenshot 4: INC-014 v0 waterfall with a rejected query and three parallel calls](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/04_span_waterfall_v0_broken.png)
-*Live Sentry trace `3305bf30a21e4ec49d251a52fed9f303` (`INC-014`, `stream-ingest`, Turn 1, `10.93 s`): crimson `execute_tool query_error_events` (`InvalidTimeWindowError`) → verbose retry → 3 parallel overlapping `release`/`runtime`/`symptoms` analyst spans → `judge`.*
+*Live Sentry trace `3305bf30a21e4ec49d251a52fed9f303` (`INC-014`, `stream-ingest`, Turn 1, `10.93 s`): highlighted `execute_tool query_error_events` failing with `InvalidTimeWindowError` (`time_window: "last_1h"` alongside ISO timestamps) → retry → 3 overlapping parallel analyst spans (`5.55 s`, `3.18 s`, `7.62 s`) → `1.81 s` judge.*
 
 ### 5. Span Waterfall (`tracegate@v1`) — `INC-014` Preflight Circuit Breaker + Fast Path
 ![Screenshot 5: INC-014 v1 waterfall with preflight checks and a single fast route](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/05_span_waterfall_v1_clean.png)
-*Live Sentry trace `024533e7a7164d1798362c7ec1c844dd` (`INC-014`, `stream-ingest`, Turn 1, `4.28 s`): root attributes showing `tracegate.preflight_error=InvalidPatternError` and `tracegate.breaker_open=true`, zero failed tool spans, `artifact://4a11d9700f25` compacted output, and single `fast` reasoning path.*
+*Live Sentry trace `024533e7a7164d1798362c7ec1c844dd` (`INC-014`, `stream-ingest`, Turn 1, `4.28 s`): `Attributes` panel showing `tracegate.preflight_error=InvalidPatternError`, `tracegate.breaker_open=true`, `tracegate.contract_fallback=true`, `0` failed tool spans, and single `fast` route.*
 
-### 6. Conversations View — `INC-023` Input Tokens Across Three Turns
+### 6. Conversations View — `INC-023` Multi-Turn Bloat vs Compacted Thread
 ![Screenshot 6: Sentry Conversations input tokens for both INC-023 threads](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/06_conversations_multiturn_bloat.png)
-*`Explore -> Agents -> Conversations` comparing `tracegate-db1fda64382e-INC-023-v0_naive` (`3,460 -> 7,389 -> 13,292` input tokens) against `tracegate-db1fda64382e-INC-023-v1_tracegate` (`1,152 -> 3,117 -> 3,998` input tokens, with `read_artifact_slice` on Turn 2).*
+*`Explore -> Agents -> Conversations` comparing `tracegate-db1fda64382e-INC-023-v0_naive` (`41K` tokens, `16` LLM calls, `1` error, `29.32 kB` traceback in Transcript) against `tracegate-db1fda64382e-INC-023-v1_tracegate` (`18K` tokens, `10` LLM calls, `0` errors, clean 3-turn Timeline with `read_artifact_slice` on `artifact://1b6e7296aea2`).*
 
 ---
 
 ## Bonus
 
-TraceGate explicitly proved and quantified all three bonus pillars using real live Sentry telemetry (`run db1fda64382e`, `144/144` HTTP 200):
+TraceGate proved all three bonus pillars with live Sentry Cloud telemetry across **44 incidents and 4 generations**:
 
-1. **Using `Conversations` (`gen_ai.conversation.id` + `sentry_sdk.ai.set_conversation_id`)**: Grouping all 3 turns under a shared conversation ID (`tracegate-db1fda64382e-INC-023-v0_naive`) revealed a `4.12×` multi-turn input token explosion (`3,187 → 7,360 → 13,127` mean tokens). Content-addressed `artifact://` pointers plus `read_artifact_slice` cut Turn 3 mean input by **`75.8%`** (`3,174` tokens).
-2. **Finding `broken tool calls` (`gen_ai.execute_tool` + `status="error"` + `error.type`)**: Sentry's Tools dashboard caught **`18` real live `InvalidTimeWindowError` tool failures (`11.1%` error rate)** caused by schema drift between the legacy `time_window=last_1h` prompt hint and the strict ISO timestamp backend—hidden behind `22,125` retry tokens. Preflight contract validation + SHA-256 argument fingerprinting reduced live broken tool calls from **`18` to `0`** (`-100%`) and retry tokens by **`84.3%`**.
-3. **Spotting `wasted tokens` (`gen_ai.usage.input_tokens` & `output_tokens` across sibling spans)**: Inspecting overlapping sibling `gen_ai.chat` spans exposed both blind 3-route parallel fan-out (`378 → 203` model calls) and raw 12–18 KiB tool payload hoarding. Fixing both cut total token consumption by **`67.3%`** (`950,042 → 310,439`), estimated cost per resolved incident by **`64.5%`** (`$0.01310 → $0.00465`), and P50 latency by **`2.07×`** (`8.23 s → 3.97 s`) while keeping **`24/24` (`100%`)** final RCA accuracy intact.
+1. **Using `Conversations` (`gen_ai.conversation.id` + `sentry_sdk.ai.set_conversation_id`)**: Stitching all 3 turns exposed `4.12×` multi-turn input growth (`3,187 → 7,360 → 13,127` in `@v0`) and let us verify Turn-3 mean input collapse by **`95.4%`** down to **`598` tokens** in `@v3` (and even catch `@v2`'s cross-turn stale canary target on `CE-A3`!).
+2. **Finding `broken tool calls` (`gen_ai.execute_tool` + `status="error"` + `error.type`)**: Sentry surfaced **`38` live `InvalidTimeWindowError` tool failures across All-44 (`18` on Dev-24)** plus `52,222` retry tokens. Canonical preflight contracts and SHA-256 argument fingerprinting reduced both broken tool calls and retry tokens to **`0` / `0`** in `@v2` and `@v3`.
+3. **Spotting `wasted tokens` (`gen_ai.usage.input_tokens` & `output_tokens` across sibling spans)**: Comparing sibling `gen_ai.chat` spans caught both blind 3-route fan-out and unconstrained output-token bloat (`381,862` output tokens on Dev-24 in `@v0`), driving All-44 total tokens from **`1,778,144` → `157,309` (`-91.2%` / `11.3×` fewer)** and P95 latency from **`30.95 s` → `1.09 s` (`28.3×` faster)** while raising RCA accuracy from **`43/44` → `44/44` (`100%`)**!

@@ -28,7 +28,9 @@ from urllib.parse import urlparse
 WEB_DIR = Path(__file__).resolve().parent
 REPO_ROOT = WEB_DIR.parent
 ARTIFACTS_BENCHMARK = REPO_ROOT / "artifacts" / "latest_benchmark.json"
+ARTIFACTS_BENCHMARK_V3 = REPO_ROOT / "artifacts" / "latest_benchmark_v3.json"
 SAMPLE_BENCHMARK = WEB_DIR / "sample_benchmark.json"
+SAMPLE_BENCHMARK_V3 = WEB_DIR / "sample_benchmark_v3.json"
 
 # Ensure src/ is importable when running from repo root without editable install
 SRC_DIR = REPO_ROOT / "src"
@@ -240,11 +242,27 @@ class TraceGateHandler(BaseHTTPRequestHandler):
             self._send_json(raw, extra_headers={"X-TraceGate-Source": src})
             return
 
+        if path == "/api/benchmark-v3":
+            target = ARTIFACTS_BENCHMARK_V3 if ARTIFACTS_BENCHMARK_V3.is_file() else SAMPLE_BENCHMARK_V3
+            if target.is_file():
+                src = "artifacts" if target == ARTIFACTS_BENCHMARK_V3 else "sample"
+                self._send_json(target.read_bytes(), extra_headers={"X-TraceGate-Source": src})
+            else:
+                self._send_json({"ok": False, "error": "v3 benchmark not present"}, status=HTTPStatus.NOT_FOUND)
+            return
+
         if path == "/artifacts/latest_benchmark.json":
             if ARTIFACTS_BENCHMARK.is_file():
                 self._send_json(ARTIFACTS_BENCHMARK.read_bytes(), extra_headers={"X-TraceGate-Source": "artifacts"})
             else:
                 self._send_json({"ok": False, "error": "artifacts/latest_benchmark.json not present"}, status=HTTPStatus.NOT_FOUND)
+            return
+
+        if path == "/artifacts/latest_benchmark_v3.json":
+            if ARTIFACTS_BENCHMARK_V3.is_file():
+                self._send_json(ARTIFACTS_BENCHMARK_V3.read_bytes(), extra_headers={"X-TraceGate-Source": "artifacts"})
+            else:
+                self._send_json({"ok": False, "error": "artifacts/latest_benchmark_v3.json not present"}, status=HTTPStatus.NOT_FOUND)
             return
 
         if path == "/":

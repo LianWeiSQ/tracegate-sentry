@@ -4,10 +4,12 @@
 
 **TraceGate** is a reproducible A/B observability harness and multi-turn SRE incident triage agent built to demonstrate how **Sentry AI Agent Monitoring (`sentry-sdk 3.1.0`)** uncovers production failure modes that final outputs alone hide.
 
-The repository compares two Sentry-isolated releases across the same **24 synthetic three-turn SRE incidents** (**48 conversations, 144 turn traces, 581 live model calls, 1,040 GenAI spans** in recorded live run `db1fda64382e` on `deepseek-v4.1-flash-1214`):
+The repository compares four Sentry-isolated generations across **44 total synthetic three-turn SRE incidents** (`Dev-24` + `Hard-Holdout-12` + `Counter-Examples-8` = 132 turns per generation, `deepseek-v4.1-flash-1214`, `anti_cheat_passed=true`):
 
-1. **`incident-triage-v0-naive` (`release:tracegate@v0`):** Baseline multi-turn responder exhibiting blind 3-route parallel analyst fan-out (`release`, `runtime`, `symptoms` + `judge`), raw tool dispatch against a legacy catalog with verbose traceback retries, and verbatim 12–18 KiB tool JSON history growth.
-2. **`incident-triage-v1-tracegate` (`release:tracegate@v1`):** Hardened responder engineered from Sentry span evidence—Complexity-Gated Adaptive Escalation (`44` fast / `28` escalated live turns), Pre-Execution Schema Contract + Fingerprinted Circuit Breaker (`18 -> 0` broken tools), and Content-Addressed `artifact://<sha256>` Tool Compaction with `read_artifact_slice` (`-75.8%` Turn-3 input tokens).
+1. **`incident-triage-v0-naive` (`release:tracegate@v0`):** Baseline multi-turn responder exhibiting blind 3-route parallel analyst fan-out (`release`, `runtime`, `symptoms` + `judge`), raw tool dispatch against a legacy catalog with verbose traceback retries, and verbatim 12–18 KiB tool JSON history growth (`43/44` RCA, `1,778,144` tokens, `30.95 s` P95, `38` broken tools).
+2. **`incident-triage-v1-tracegate` (`release:tracegate@v1`):** Phase-1 responder adding Complexity-Gated Adaptive Escalation, Pre-Execution Schema Contract + Fingerprinted Circuit Breaker, and prefix-truncated `artifact://<sha256>` digests (`0` broken tools, `-65.9%` tokens, but blind Counter-Examples exposed a `5/8` regression from decoy headers evicting tail evidence).
+3. **`incident-triage-v2-tracegate` (`release:tracegate@v2`):** Closed-Loop Round-1 responder introducing anomaly-anchored deep evidence indexing (`src/tracegate/evidence.py`), bounded non-thinking structured completions, and canonical preflight contracts (`43/44` RCA, `100%` decision consistency, `228,783` tokens, `1.41 s` P95, `0` broken / `0` retry tokens).
+4. **`incident-triage-v3-tracegate` (`release:tracegate@v3`):** Closed-Loop Round-2 winner adding an evidence-backed specialist consensus guard and separated Turn-3 canary safety verification (`src/tracegate/v3.py`), resolving `CE-A3` (`0a11fc740c0742609dbb529335dc91db` / `e002d0b7dcd74a8ebf61bc54807d75b2`) to reach **`44/44` (`100%`) RCA**, **`100%` decision accuracy**, **`157,309` tokens (`-91.2%` / `11.3×`↓)**, **`595 ms` P50 / `1.09 s` P95 (`28.3×`↓; `977 ms` on Dev-24)**, **`0` broken tools**, and **`0` retry tokens**.
 
 ```mermaid
 flowchart LR
