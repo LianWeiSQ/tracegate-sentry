@@ -50,11 +50,11 @@ def preflight_settings(path: Path) -> dict[str, str]:
     return fields
 
 
-async def run(mode, limit, rates, settings):
+async def run(mode, limit, rates, settings, variant=None):
     if mode == "replay":
-        return await benchmark(Replay(), limit, rates)
+        return await benchmark(Replay(), limit, rates, variant=variant)
     async with httpx.AsyncClient(timeout=90) as client:
-        return await benchmark(Live(client, settings), limit, rates)
+        return await benchmark(Live(client, settings), limit, rates, variant=variant)
 
 
 def save(data, output):
@@ -74,7 +74,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["benchmark", "preflight"], nargs="?", default="benchmark")
     parser.add_argument("--mode", choices=["live", "replay"])
-    parser.add_argument("--limit", type=int, default=24, help="paired incidents (1-24)")
+    parser.add_argument("--limit", type=int, default=24, help="incidents per release (1-24)")
+    parser.add_argument("--variant", choices=["v0", "v1", "v2", "all"], help="default: the v0/v1 pair")
     parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--sentry-smoke",
@@ -104,7 +105,10 @@ def main(argv=None):
             parser.error("--sentry-smoke requires SENTRY_DSN")
     limit = 1 if args.sentry_smoke else args.limit
     filename = "sentry_smoke.json" if args.sentry_smoke else "latest_benchmark.json"
-    output = args.output or Path("artifacts") / ("preflight.json" if preflight else filename)
+    filename = "preflight.json" if preflight else filename
+    if args.variant:
+        filename = f"{Path(filename).stem}_{args.variant}.json"
+    output = args.output or Path("artifacts") / filename
     try:
         rates = Rates(
             float(settings.get("TRACEGATE_INPUT_USD_PER_M", "0.15")),
@@ -119,7 +123,7 @@ def main(argv=None):
     except (ValueError, BadDsn):
         parser.error("SENTRY_DSN is invalid")
     try:
-        result = asyncio.run(run(args.mode, limit, rates, settings))
+        result = asyncio.run(run(args.mode, limit, rates, settings, args.variant))
         save(result, output)
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         if isinstance(exc, httpx.HTTPError):

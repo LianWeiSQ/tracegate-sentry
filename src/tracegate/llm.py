@@ -94,8 +94,15 @@ class Live:
         if not local and urlparse(base).scheme != "https":
             raise ValueError("use HTTPS for remote providers")
 
-    async def complete(self, messages: list, role: str, definition: dict | None) -> Reply:
+    async def complete(
+        self, messages: list, role: str, definition: dict | None, *, max_tokens: int | None = None
+    ) -> Reply:
         body = {"model": self.model, "messages": messages}
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+            if self.provider == "deepseek":
+                # Reserve the small response budget for the structured answer.
+                body["thinking"] = {"type": "disabled"}
         if definition:
             body["tools"] = [definition]
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
@@ -236,11 +243,17 @@ class Replay:
     model = "tracegate-replay-v1"
     provider = "tracegate"
 
-    async def complete(self, messages: list, role: str, definition: dict | None) -> Reply:
+    async def complete(
+        self, messages: list, role: str, definition: dict | None, *, max_tokens: int | None = None
+    ) -> Reply:
         # Give all sibling routes a start time before advancing virtual time.
         await asyncio.sleep(0)
         data = _plan(messages, definition["function"]["name"]) if definition else _diagnose(messages, role)
+        if max_tokens is not None and not definition:
+            data = {"cause": data["cause"], "reason": data["reason"][:120]}
         text = encode(data)
+        if max_tokens is not None and tokens(text) > max_tokens:
+            data, text = {}, "{}"
         prompt = prompt_tokens(messages, definition)
         completion = tokens(text)
         jitter = hashlib.sha256((text + role).encode()).digest()[0]

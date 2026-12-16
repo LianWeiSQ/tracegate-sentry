@@ -4,13 +4,16 @@ import asyncio
 import traceback
 from dataclasses import asdict
 
-from .llm import Live, Rates, Replay, Reply
+from .llm import Live, Rates, Replay, Reply, prompt_tokens
 from .privacy import encode, redact
 from .scenarios import Incident
 from .telemetry import RELEASES, TurnTrace
 from .tools import LATENCIES, PRIMARY, SCHEMAS, Tools, ToolSchemaError, fingerprint
+from .v2 import V2Policy
 
+# AGENTS is the public default pair used by the existing A/B explorer and tests.
 AGENTS = {"v0_naive": "incident-triage-v0-naive", "v1_tracegate": "incident-triage-v1-tracegate"}
+VARIANTS = {**AGENTS, "v2_tracegate": "incident-triage-v2-tracegate"}
 ROLES = {
     "release": "Test whether the changed release caused the incident. Prioritize matched revision cohorts.",
     "runtime": "Investigate external dependencies and capacity. Prioritize abnormal metrics.",
@@ -64,10 +67,11 @@ class Agent:
     ):
         self.incident = incident
         self.variant = variant
-        self.adaptive = variant == "v1_tracegate"
+        self.adaptive = variant in ("v1_tracegate", "v2_tracegate")
         self.backend = backend
         self.rates = rates
         self.tools = Tools(incident)
+        self.policy = V2Policy() if variant == "v2_tracegate" else None
         self.conversation_id = conversation_id
         self.history = []
         self.signals = {}
@@ -86,7 +90,19 @@ class Agent:
         ) as span:
             if definition:
                 span.attributes["gen_ai.tool.definitions"] = encode([definition])
-            reply = await self.backend.complete(messages, role, definition)
+            if self.policy:
+                limit = self.policy.limits[role]
+                span.attributes["gen_ai.request.max_tokens"] = limit
+                try:
+                    async with asyncio.timeout_at(self.policy.deadline):
+                        reply = await self.backend.complete(messages, role, definition, max_tokens=limit)
+                except TimeoutError:
+                    # A timed-out completion has unknown billing. Expose the partial usage.
+                    span.error("TimeoutError")
+                    self.root.attributes["tracegate.timeout"] = True
+                    reply = Reply({}, "", prompt_tokens(messages, definition), 0, estimated_usage=True)
+            else:
+                reply = await self.backend.complete(messages, role, definition)
             span.duration_ms = reply.duration_ms
             span.attributes.update(
                 {
@@ -114,7 +130,7 @@ class Agent:
                 )
             return reply
 
-    def execute(self, name: str, args: dict, attempt: int = 1) -> dict:
+    def execute(self, name: str, args: dict, attempt: int = 1, **metadata) -> dict:
         with self.trace.step(
             "execute_tool",
             name,
@@ -122,6 +138,7 @@ class Agent:
                 "gen_ai.tool.input": encode(redact(args)),
                 "tracegate.attempt": attempt,
                 "tracegate.args_hash": fingerprint(name, args)[1][:12],
+                **metadata,
             },
         ) as span:
             try:
@@ -265,7 +282,7 @@ class Agent:
         self.trace = TurnTrace(
             self.conversation_id,
             turn,
-            AGENTS[self.variant],
+            VARIANTS[self.variant],
             RELEASES[self.variant],
             self.backend.model,
             self.backend.provider,
@@ -279,20 +296,22 @@ class Agent:
             self.archive, self.current = [], []
             root.attributes["tracegate.incident_id"] = self.incident.id
             self.history.append(message("user", self.prompt))
-            self.observe(PRIMARY[turn - 1], await self.primary(turn))
             service = {"service": self.incident.service}
-            if turn in (1, 2):
-                name = "search_runbooks" if turn == 1 else "inspect_service_metrics"
-                result = self.execute(name, service)
-                self.observe(name, result)
-            reason = gate(self.signals, self.incident.severity)
-            if self.adaptive and turn == 2 and reason != "routine":
-                key = {"artifact_id": result["artifact_id"], "key_or_line_range": "cohorts"}
-                self.observe("read_artifact_slice", self.execute("read_artifact_slice", key))
-
-            answer = await self.diagnose(reason)
+            if self.policy:
+                answer = await self.policy.investigate(self, turn)
+            else:
+                self.observe(PRIMARY[turn - 1], await self.primary(turn))
+                if turn in (1, 2):
+                    name = "search_runbooks" if turn == 1 else "inspect_service_metrics"
+                    result = self.execute(name, service)
+                    self.observe(name, result)
+                reason = gate(self.signals, self.incident.severity)
+                if self.adaptive and turn == 2 and reason != "routine":
+                    key = {"artifact_id": result["artifact_id"], "key_or_line_range": "cohorts"}
+                    self.observe("read_artifact_slice", self.execute("read_artifact_slice", key))
+                answer = await self.diagnose(reason)
             if turn == 3:
-                if (
+                if not self.policy and (
                     self.signals["canary_error_pct"] >= 1
                     or self.signals["control_error_pct"] < 5
                     or answer["cause"] != self.signals["intervention"]

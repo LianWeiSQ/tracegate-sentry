@@ -13,7 +13,7 @@ import sentry_sdk.ai
 
 from .privacy import redact
 
-RELEASES = {"v0_naive": "tracegate@v0", "v1_tracegate": "tracegate@v1"}
+RELEASES = {"v0_naive": "tracegate@v0", "v1_tracegate": "tracegate@v1", "v2_tracegate": "tracegate@v2"}
 _clients: ContextVar[dict[str, sentry_sdk.Client] | None] = ContextVar("tracegate_clients", default=None)
 
 
@@ -63,18 +63,21 @@ def init_sentry(*, dsn: str | None = None, **options) -> bool:
         transport_queue_size=512,
         **options,
     )
-    sentry_sdk.init(release=RELEASES["v0_naive"], **settings)
+    primary = RELEASES["v0_naive"]
+    sentry_sdk.init(release=primary, **settings)
     _clients.set(
         {
-            RELEASES["v0_naive"]: sentry_sdk.get_client(),
-            RELEASES["v1_tracegate"]: sentry_sdk.Client(release=RELEASES["v1_tracegate"], **settings),
+            release: sentry_sdk.get_client()
+            if release == primary
+            else sentry_sdk.Client(release=release, **settings)
+            for release in RELEASES.values()
         }
     )
     return True
 
 
 def flush_sentry() -> dict | None:
-    """Drain both release clients, including on early exit from a live run."""
+    """Drain all release clients, including on early exit from a live run."""
     clients = _clients.get()
     if not clients:
         return
@@ -85,7 +88,9 @@ def flush_sentry() -> dict | None:
             receipts.update(client.transport.receipts)
         else:
             receipts = None
-    clients[RELEASES["v1_tracegate"]].close()
+    for release, client in clients.items():
+        if release != RELEASES["v0_naive"]:
+            client.close()
     _clients.set(None)
     return receipts
 

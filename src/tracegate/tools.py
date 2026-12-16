@@ -82,17 +82,21 @@ class Artifacts:
     def __init__(self):
         self.data: dict[str, dict] = {}
 
-    def store(self, payload: dict) -> dict:
+    def _save(self, payload: dict) -> tuple[str, int, dict]:
         safe = redact(payload)
         raw = encode(safe).encode()
         uri = "artifact://" + hashlib.sha256(raw).hexdigest()[:12]
         self.data[uri] = safe
+        return uri, len(raw), safe
+
+    def store(self, payload: dict) -> dict:
+        uri, size, safe = self._save(payload)
         summary = {k: v for k, v in safe.items() if k not in {"events", "hunks", "series", "cohorts"}}
         if "cohorts" in safe:
             summary["available"] = ["cohorts"]
         if len(encode(summary).encode()) > 850:
             summary = {"keys": list(safe)[:8]}
-        return {"artifact_id": uri, "bytes": len(raw), **summary}
+        return {"artifact_id": uri, "bytes": size, **summary}
 
     def read_artifact_slice(self, artifact_id: str, key_or_line_range: str) -> dict:
         data = self.data.get(artifact_id)

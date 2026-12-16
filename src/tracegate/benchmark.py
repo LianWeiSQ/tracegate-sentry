@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import sentry_sdk
 
-from .agents import AGENTS, Agent
+from .agents import AGENTS, VARIANTS, Agent
 from .llm import Live, Rates, Replay
 from .scenarios import INCIDENTS
 from .telemetry import RELEASES
@@ -24,7 +24,7 @@ def summarize(variant, conversations, rates):
     outputs = sum(t["output_tokens"] for t in turns)
     cost = rates.cost(inputs, outputs)
     return {
-        "agent_name": AGENTS[variant],
+        "agent_name": VARIANTS[variant],
         "release": RELEASES[variant],
         "incidents": len(rows),
         "turns": len(turns),
@@ -47,24 +47,38 @@ def summarize(variant, conversations, rates):
     }
 
 
-async def benchmark(backend: Live | Replay, limit: int = 24, rates: Rates = Rates()) -> dict:
+def select_variants(variant: str | None) -> tuple[str, ...]:
+    if variant is None:
+        return tuple(AGENTS)  # Preserve the original paired benchmark by default.
+    if variant == "all":
+        return tuple(VARIANTS)
+    for name in VARIANTS:
+        if variant in (name, name.split("_")[0]):
+            return (name,)
+    raise ValueError("Unknown benchmark variant")
+
+
+async def benchmark(
+    backend: Live | Replay, limit: int = 24, rates: Rates = Rates(), *, variant: str | None = None
+) -> dict:
     if not 1 <= limit <= len(INCIDENTS):
         raise ValueError("limit must be between 1 and 24")
+    variants = select_variants(variant)
     group = uuid4().hex[:12] if sentry_sdk.is_initialized() or backend.mode == "live" else "offline"
     # Only independent incidents overlap. Turns within each conversation and
-    # the two policies within a pair remain ordered. At most 12 model requests.
+    # the selected policies remain ordered. At most 12 model requests.
     capacity = asyncio.Semaphore(4 if backend.mode == "live" else 1)
 
     async def run_pair(inc):
         async with capacity:
             rows = await run_variants(inc)
             if backend.mode == "live":
-                print(f"Completed {inc.id} for both releases", flush=True)
+                print(f"Completed {inc.id} for {', '.join(variants)}", flush=True)
             return rows
 
     async def run_variants(inc):
         rows = []
-        for variant, agent_name in AGENTS.items():
+        for variant in variants:
             cid = f"tracegate-{group}-{inc.id}-{variant}"
             agent = Agent(inc, variant, backend, cid, rates)
             # Replay uses past timestamps so Sentry renders the same virtual critical path.
@@ -81,7 +95,7 @@ async def benchmark(backend: Live | Replay, limit: int = 24, rates: Rates = Rate
                 {
                     "conversation_id": cid,
                     "variant": variant,
-                    "agent_name": agent_name,
+                    "agent_name": VARIANTS[variant],
                     "release": RELEASES[variant],
                     "incident_id": inc.id,
                     "service": inc.service,
@@ -106,6 +120,6 @@ async def benchmark(backend: Live | Replay, limit: int = 24, rates: Rates = Rate
         "provider": backend.provider,
         "sentry_sdk_version": sentry_sdk.VERSION,
         "pricing": asdict(rates),
-        "summary": {v: summarize(v, rows, rates) for v in AGENTS},
+        "summary": {v: summarize(v, rows, rates) for v in variants},
         "conversations": rows,
     }
