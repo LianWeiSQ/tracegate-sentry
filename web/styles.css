@@ -721,6 +721,31 @@ button {
 .variant-pill.v0 { background: var(--red-soft); color: var(--red); }
 .variant-pill.v1 { background: var(--green-soft); color: var(--green); }
 
+.waterfall-pane-head .panel-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex-basis: 100%;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.release-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+}
+
+.trace-id {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.trace-id code {
+  user-select: all;
+}
+
 .span-list {
   display: flex;
   flex-direction: column;

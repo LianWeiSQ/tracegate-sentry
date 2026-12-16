@@ -759,6 +759,16 @@
     });
   }
 
+  function renderTurnMeta(id, turn, variant) {
+    const release = turn.release || variant.release || turn.spans?.[0]?.attributes?.["sentry.release"];
+    const meta = document.getElementById(id);
+    meta.innerHTML = `
+      <span class="release-badge" title="Sentry release">${escapeHtml(release || "Release unavailable")}</span>
+      <span>${fmtMs(turn.latency_ms)} · ${fmtInt(turn.total_tokens)} tok · ${fmtInt(turn.broken_tool_calls)} err</span>
+      <span class="trace-id">trace_id <code>${escapeHtml(turn.trace_id || "unavailable")}</code></span>
+    `;
+  }
+
   function renderWaterfall(conv) {
     const t0 = conv.v0_naive.turns.find((t) => t.turn_index === state.selectedTurn) || conv.v0_naive.turns[0];
     const t1 = conv.v1_tracegate.turns.find((t) => t.turn_index === state.selectedTurn) || conv.v1_tracegate.turns[0];
@@ -767,10 +777,8 @@
       <strong>Turn ${state.selectedTurn} Operator Prompt:</strong> ${escapeHtml(t0?.user_prompt || "")}
     `;
 
-    document.getElementById("v0-turn-meta").textContent =
-      `trace:${(t0.trace_id || "").slice(0, 10)} • ${fmtMs(t0.latency_ms)} • ${fmtInt(t0.total_tokens)} tok • ${t0.broken_tool_calls} err`;
-    document.getElementById("v1-turn-meta").textContent =
-      `trace:${(t1.trace_id || "").slice(0, 10)} • ${fmtMs(t1.latency_ms)} • ${fmtInt(t1.total_tokens)} tok • ${t1.broken_tool_calls} err`;
+    renderTurnMeta("v0-turn-meta", t0, conv.v0_naive);
+    renderTurnMeta("v1-turn-meta", t1, conv.v1_tracegate);
 
     const maxV0 = Math.max(100, t0.latency_ms || 0, ...(t0.spans || []).map((s) => (s.start_offset_ms || 0) + (s.duration_ms || 0)));
     const maxV1 = Math.max(100, t1.latency_ms || 0, ...(t1.spans || []).map((s) => (s.start_offset_ms || 0) + (s.duration_ms || 0)));
@@ -798,7 +806,7 @@
     const attrs = span.attributes || {};
     document.getElementById("inspector-title").textContent = `${span.op} — ${span.description}`;
     document.getElementById("inspector-meta").textContent =
-      `variant=${ref?.variant || "v0_naive"} | trace_id=${turn.trace_id} | span_id=${span.span_id} | offset=+${fmtMs(span.start_offset_ms)} | duration=${fmtMs(span.duration_ms)}`;
+      `release=${turn.release || attrs["sentry.release"] || "unavailable"} | trace_id=${turn.trace_id} | span_id=${span.span_id} | offset=+${fmtMs(span.start_offset_ms)} | duration=${fmtMs(span.duration_ms)}`;
 
     const pill = document.getElementById("inspector-status-pill");
     const isOk = (span.status || "ok") === "ok";

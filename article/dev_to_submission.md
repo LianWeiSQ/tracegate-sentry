@@ -1,13 +1,17 @@
 ---
-title: "TraceGate: Catching 3 Hidden Failure Modes in a Multi-Turn SRE Agent with Sentry Agent Tracing"
+title: "My agent got 24/24 incident replays right. Sentry traces revealed 45 failed tool calls and 3.9× the tokens"
 published: false
-description: "How Sentry AI Agent Monitoring exposed blind 3-route fan-out, schema-mismatch retry storms, and quadratic multi-turn conversation bloat in an SRE incident triage agent—and how we fixed all three."
+description: "I compared two releases of the same incident agent. The final diagnoses matched, but the traces showed where 496,122 extra tokens went."
 tags: devchallenge, sentrychallenge, ai, observability
 ---
 
 *This is a submission for the [Sentry Agent Tracing Challenge](https://dev.to/challenges/sentry-2026-12-02)*
 
 ## What I Built
+
+My first clue was a pair of square brackets. The checkout service reported `PoolTimeout[42]`. My agent found the right cause, but its first two searches failed because it treated the brackets as a regular expression. Both failures disappeared from the final answer.
+
+I replayed 24 incidents and captured the Sentry SDK envelopes locally. The baseline got every final diagnosis right while failing 45 tool calls. It used 665,875 estimated tokens against 169,753 for the revised agent. I wanted to know how much of that gap came from retries, how much came from asking three analysts the same question, and what each conversation carried into its next turn.
 
 **TraceGate** is a standalone, open-source **Multi-Turn Production Incident Triage & Root-Cause Analysis (RCA) Agent** built to put two versions of the same SRE workflow side by side under **Sentry Agent Tracing (`sentry-sdk 3.1.0`)**:
 
@@ -43,7 +47,7 @@ git clone https://github.com/[LIVE-SENTRY-SYNC: owner/tracegate-sentry].git
 cd tracegate-sentry
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -e '.[test]'
-pytest -q  # 31 tests verifying spans, redaction, contracts, and benchmark math
+pytest -q  # verifies release headers, spans, redaction, contracts and benchmark math
 
 # Offline deterministic replay (zero API key needed; writes artifacts/latest_benchmark.json)
 SENTRY_DSN='' python -m tracegate.cli benchmark --mode replay --output artifacts/latest_benchmark.json
@@ -51,6 +55,9 @@ SENTRY_DSN='' python -m tracegate.cli benchmark --mode replay --output artifacts
 # Stream a 2-conversation / 6-trace smoke test into your Sentry project:
 export SENTRY_DSN="[your-sentry-dsn]"
 python -m tracegate.cli benchmark --mode replay --sentry-smoke
+
+# For a live pair, fill the four settings in the project .env first.
+python -m tracegate.cli preflight
 
 # Launch the zero-dependency interactive Web Demo UI (auto-loads artifacts/latest_benchmark.json)
 .venv/bin/python web/server.py --host 127.0.0.1 --port 8080
@@ -69,7 +76,7 @@ Key modules:
 - `src/tracegate/agents.py` & `src/tracegate/tools.py` — `v0-naive` vs `v1-tracegate` policies, strict Pydantic tool contracts, canonical argument fingerprinting + circuit breaker, and content-addressed `artifact://<sha256>` store with `read_artifact_slice`.
 - `src/tracegate/benchmark.py` & `src/tracegate/cli.py` — 24-incident / 48-conversation A/B runner exporting `schema_version: 1` JSON (`artifacts/latest_benchmark.json`) plus `--sentry-smoke` and `--mode live` OpenAI-compatible execution.
 - `web/` — Standalone static + local-live interactive GenAI Span Waterfall Explorer (`web/server.py`, `web/index.html`, `web/app.js`, `web/styles.css`, `web/sample_benchmark.json`).
-- `tests/` — 31 automated tests capturing real `sentry-sdk 3.1.0` span envelopes via a custom transport, verifying PII scrubbing, tool boundary contracts, and exact span-to-summary reconciliation.
+- `tests/` captures real `sentry-sdk 3.1.0` span envelopes via a custom transport and verifies release isolation, PII scrubbing, tool boundary contracts and span-to-summary reconciliation.
 
 ---
 
@@ -83,13 +90,16 @@ Before any prompt, tool argument, or tool output touches a span attribute, `src/
 
 ```python
 import os
+from contextvars import ContextVar
 import sentry_sdk
+
+clients = ContextVar("tracegate_clients")
 
 def init_sentry(**options) -> bool:
     dsn = os.getenv("SENTRY_DSN") or None
     if not dsn:
         return False
-    sentry_sdk.init(
+    settings = dict(
         dsn=dsn,
         traces_sample_rate=1.0,
         data_collection={"gen_ai": {"inputs": True, "outputs": True}, "user_info": True},
@@ -99,8 +109,15 @@ def init_sentry(**options) -> bool:
         transport_queue_size=512,
         **options,
     )
+    sentry_sdk.init(release="tracegate@v0", **settings)
+    clients.set({
+        "tracegate@v0": sentry_sdk.get_client(),
+        "tracegate@v1": sentry_sdk.Client(release="tracegate@v1", **settings),
+    })
     return True
 ```
+
+Every turn binds the matching client in its own scope. I set `sentry.release` on every span and call `sentry_sdk.get_baggage()` while the root is active so a later batch flush preserves the release in the envelope header. Filtering by `release:tracegate@v0` and `release:tracegate@v1` separates the two runs. The explorer shows the release and full trace ID beside each waterfall.
 
 ### 2. One Root `gen_ai.invoke_agent` per Turn + `set_conversation_id` Stitching
 
@@ -108,10 +125,12 @@ Each operator turn starts a fresh trace inside `sentry_sdk.isolation_scope()` wi
 
 ```python
 with sentry_sdk.isolation_scope():
+    sentry_sdk.get_current_scope().set_client(clients.get()[self.release])
     sentry_sdk.new_trace()
     sentry_sdk.ai.set_conversation_id(self.conversation_id)
     sentry_sdk.set_user({"id": self.operator_id, "username": self.operator_name})
     with self.step("invoke_agent", self.agent) as root:
+        sentry_sdk.get_baggage()
         # Child spans pass sentry.op=("gen_ai.chat" | "gen_ai.execute_tool"),
         # gen_ai.operation.name, gen_ai.agent.name, gen_ai.conversation.id,
         # gen_ai.request.model, gen_ai.usage.{input,output,total}_tokens,

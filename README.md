@@ -16,7 +16,7 @@ pytest -q
 SENTRY_DSN='' python -m tracegate.cli benchmark --mode replay --output artifacts/latest_benchmark.json
 ```
 
-Alternatively, use `python3 -m venv .venv` and `python -m pip install -e '.[test]'` after activation. Replay needs no API key or network. A nonempty `SENTRY_DSN` enables trace delivery in both modes. The CLI reads only the current directory's `.env` file and gives existing environment variables precedence.
+Alternatively, use `python3 -m venv .venv` and `python -m pip install -e '.[test]'` after activation. Replay needs no API key or network. A nonempty `SENTRY_DSN` enables trace delivery in both modes. The `benchmark` command reads the current directory's `.env` file and gives existing environment variables precedence.
 
 ### Launch the interactive Web Demo UI
 
@@ -58,7 +58,15 @@ The [recorded run](artifacts/latest_benchmark.json) used Python 3.13.13 and sent
 
 ## Connect Sentry and a model
 
-Copy `.env.example` to `.env` and fill in only the services you want to use. Use a test project. Replay can emit sampled spans to Sentry while keeping model calls offline.
+Copy `.env.example` to `.env` if it does not exist. Set `SENTRY_DSN`, `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `TRACEGATE_MODEL` for the first live run. The file includes examples for OpenAI, [DeepSeek](https://api-docs.deepseek.com/), Qwen, [OpenRouter](https://openrouter.ai/docs/quickstart) and local Ollama. Use a test project.
+
+```sh
+.venv/bin/python -m tracegate.cli preflight
+```
+
+Preflight reads these settings directly from the project `.env`, ignoring shell overrides. It validates the file before making paid requests, runs one live three-turn incident on both releases, flushes both SDK clients and writes `artifacts/preflight.json`. It prints the two conversation IDs and six trace IDs without printing credentials. Filter in Sentry by `release:tracegate@v0` or `release:tracegate@v1`. Each waterfall in the explorer also shows its release and full trace ID. Offline replay IDs only identify local traces.
+
+To send replay spans to Sentry without paying for a model, configure only the DSN and run
 
 ```sh
 python -m tracegate.cli benchmark --mode replay --sentry-smoke

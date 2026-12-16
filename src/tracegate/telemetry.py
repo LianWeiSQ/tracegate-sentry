@@ -5,12 +5,16 @@ import os
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 import sentry_sdk
 import sentry_sdk.ai
 
 from .privacy import redact
+
+RELEASES = {"v0_naive": "tracegate@v0", "v1_tracegate": "tracegate@v1"}
+_clients: ContextVar[dict[str, sentry_sdk.Client] | None] = ContextVar("tracegate_clients", default=None)
 
 
 def _strip_command_line(span, hint):
@@ -19,11 +23,12 @@ def _strip_command_line(span, hint):
     return span
 
 
-def init_sentry(**options) -> bool:
-    dsn = os.getenv("SENTRY_DSN") or None
+def init_sentry(*, dsn: str | None = None, **options) -> bool:
+    if dsn is None:
+        dsn = os.getenv("SENTRY_DSN")
     if not dsn:
         return False
-    sentry_sdk.init(
+    settings = dict(
         dsn=dsn,
         traces_sample_rate=1.0,
         data_collection={"gen_ai": {"inputs": True, "outputs": True}, "user_info": True},
@@ -35,7 +40,25 @@ def init_sentry(**options) -> bool:
         transport_queue_size=512,
         **options,
     )
+    sentry_sdk.init(release=RELEASES["v0_naive"], **settings)
+    _clients.set(
+        {
+            RELEASES["v0_naive"]: sentry_sdk.get_client(),
+            RELEASES["v1_tracegate"]: sentry_sdk.Client(release=RELEASES["v1_tracegate"], **settings),
+        }
+    )
     return True
+
+
+def flush_sentry() -> None:
+    """Drain both release clients, including on early exit from a live run."""
+    clients = _clients.get()
+    if not clients:
+        return
+    for client in clients.values():
+        client.flush(timeout=30)
+    clients[RELEASES["v1_tracegate"]].close()
+    _clients.set(None)
 
 
 @dataclass
@@ -59,6 +82,7 @@ class TurnTrace:
     conversation_id: str
     turn: int
     agent: str
+    release: str
     model: str
     provider: str
     mode: str
@@ -81,6 +105,9 @@ class TurnTrace:
     @contextmanager
     def root(self) -> Iterator[Span]:
         with sentry_sdk.isolation_scope():
+            clients = _clients.get()
+            if clients:
+                sentry_sdk.get_current_scope().set_client(clients[self.release])
             sentry_sdk.new_trace()
             sentry_sdk.ai.set_conversation_id(self.conversation_id)
             sentry_sdk.set_user({"id": self.operator_id, "username": self.operator_name})
@@ -88,6 +115,10 @@ class TurnTrace:
             if self.mode == "live":
                 self.epoch = time.time()
             with self.step("invoke_agent", self.agent) as root:
+                # Freeze the envelope's dynamic sampling context while this
+                # release is active, before the SDK's background batch flush.
+                if clients:
+                    sentry_sdk.get_baggage()
                 yield root
 
     @contextmanager
@@ -97,6 +128,7 @@ class TurnTrace:
         name = redact(f"{operation} {label}")
         attrs = {
             "sentry.op": op,  # SDK 3.x takes op in the start attributes.
+            "sentry.release": self.release,
             "gen_ai.operation.name": operation,
             "gen_ai.agent.name": self.agent,
             "gen_ai.conversation.id": self.conversation_id,

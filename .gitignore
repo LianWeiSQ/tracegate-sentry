@@ -11,5 +11,6 @@ node_modules/
 *.egg-info/
 *.pem
 *.key
+artifacts/preflight.json
 dist/
 build/

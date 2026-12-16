@@ -11,6 +11,7 @@ import sentry_sdk
 from .agents import AGENTS, Agent
 from .llm import Live, Rates, Replay
 from .scenarios import INCIDENTS
+from .telemetry import RELEASES
 
 
 def summarize(variant, conversations, rates):
@@ -23,6 +24,7 @@ def summarize(variant, conversations, rates):
     cost = rates.cost(inputs, outputs)
     return {
         "agent_name": AGENTS[variant],
+        "release": RELEASES[variant],
         "incidents": len(rows),
         "turns": len(turns),
         "rca_accuracy": round(resolved / len(rows), 6),
@@ -68,6 +70,7 @@ async def benchmark(backend: Live | Replay, limit: int = 24, rates: Rates = Rate
                     "conversation_id": cid,
                     "variant": variant,
                     "agent_name": agent_name,
+                    "release": RELEASES[variant],
                     "incident_id": inc.id,
                     "service": inc.service,
                     "title": inc.symptom,

@@ -7,7 +7,7 @@ from dataclasses import asdict
 from .llm import Live, Rates, Replay, Reply
 from .privacy import encode, redact
 from .scenarios import Incident
-from .telemetry import TurnTrace
+from .telemetry import RELEASES, TurnTrace
 from .tools import LATENCIES, PRIMARY, SCHEMAS, Tools, ToolSchemaError, fingerprint
 
 AGENTS = {"v0_naive": "incident-triage-v0-naive", "v1_tracegate": "incident-triage-v1-tracegate"}
@@ -250,6 +250,7 @@ class Agent:
             self.conversation_id,
             turn,
             AGENTS[self.variant],
+            RELEASES[self.variant],
             self.backend.model,
             self.backend.provider,
             self.backend.mode,
@@ -308,6 +309,7 @@ class Agent:
             "prompt": self.prompt,
             "response": answer,
             "trace_id": self.trace.trace_id,
+            "release": self.trace.release,
             "latency_ms": root.duration_ms,
             "input_tokens": sum(a["gen_ai.usage.input_tokens"] for a in chats),
             "output_tokens": sum(a["gen_ai.usage.output_tokens"] for a in chats),

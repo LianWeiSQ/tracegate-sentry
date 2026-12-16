@@ -6,6 +6,7 @@ import json
 import math
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from urllib.parse import urlparse
 
@@ -65,20 +66,21 @@ def as_object(text: str) -> dict:
 class Live:
     mode = "live"
 
-    def __init__(self, client: httpx.AsyncClient):
+    def __init__(self, client: httpx.AsyncClient, settings: Mapping[str, str] = os.environ):
         self.client = client
-        self.model = os.getenv("TRACEGATE_MODEL") or "gpt-4o-mini"
-        base = (os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+        self.model = settings.get("TRACEGATE_MODEL") or "gpt-4o-mini"
+        base = (settings.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
         self.endpoint = base + "/chat/completions"
         host = urlparse(base).hostname
         local = host in {"localhost", "127.0.0.1", "::1"}
-        self.provider = os.getenv("TRACEGATE_PROVIDER") or {
+        self.provider = settings.get("TRACEGATE_PROVIDER") or {
             "api.openai.com": "openai",
             "api.deepseek.com": "deepseek",
+            "openrouter.ai": "openrouter",
             "dashscope.aliyuncs.com": "alibaba",
             "dashscope-intl.aliyuncs.com": "alibaba",
         }.get(host, "ollama" if local and ":11434" in base else "openai_compatible")
-        self.key = os.getenv("OPENAI_API_KEY")
+        self.key = settings.get("OPENAI_API_KEY")
         if not self.key and not local:
             raise ValueError("live mode requires OPENAI_API_KEY for a remote provider")
         if not local and urlparse(base).scheme != "https":

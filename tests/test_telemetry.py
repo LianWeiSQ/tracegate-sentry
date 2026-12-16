@@ -1,21 +1,58 @@
+import asyncio
 import json
+from collections import Counter
 
 import pytest
 import sentry_sdk
 
 from tracegate import cli
-from tracegate.telemetry import init_sentry
+from tracegate.benchmark import benchmark
+from tracegate.llm import Replay
+from tracegate.telemetry import flush_sentry, init_sentry
 
 
 class Capture(sentry_sdk.Transport):
     def __init__(self):
         super().__init__()
         self.spans = []
+        self.trace_headers = {}
 
     def capture_envelope(self, envelope):
         for item in envelope.items:
             if item.headers["type"] == "span":
+                header = envelope.headers["trace"]
+                self.trace_headers[header["trace_id"]] = header
                 self.spans.extend(item.payload.json["items"])
+
+
+def test_interleaved_releases_survive_batching(monkeypatch):
+    monkeypatch.setenv("SENTRY_DSN", "https://fake@example.invalid/1")
+    monkeypatch.setenv("SENTRY_RELEASE", "unrelated-shell-release")
+    transport = Capture()
+    init_sentry(transport=transport)
+    try:
+        report = asyncio.run(benchmark(Replay()))
+    finally:
+        flush_sentry()
+    assert len(transport.trace_headers) == 144
+    assert Counter(h["release"] for h in transport.trace_headers.values()) == {
+        "tracegate@v0": 72,
+        "tracegate@v1": 72,
+    }
+    usage = Counter()
+    failures = Counter()
+    for span in transport.spans:
+        attrs = span["attributes"]
+        release = transport.trace_headers[span["trace_id"]]["release"]
+        assert attrs["sentry.release"]["value"] == release
+        if attrs["sentry.op"]["value"] == "gen_ai.chat":
+            usage[release] += attrs["gen_ai.usage.total_tokens"]["value"]
+        elif span["status"] == "error":
+            assert attrs["sentry.op"]["value"] == "gen_ai.execute_tool"
+            failures[release] += 1
+    for summary in report["summary"].values():
+        assert usage[summary["release"]] == summary["total_tokens"]
+        assert failures[summary["release"]] == summary["broken_tool_calls"]
 
 
 def test_replay_smoke_streams_sdk_spans(tmp_path, monkeypatch, capsys):
@@ -37,7 +74,10 @@ def test_replay_smoke_streams_sdk_spans(tmp_path, monkeypatch, capsys):
     assert len({c["conversation_id"] for c in report["conversations"]}) == 2
     errors = 0
     for row in report["conversations"]:
+        release = {"v0_naive": "tracegate@v0", "v1_tracegate": "tracegate@v1"}[row["variant"]]
+        assert row["release"] == report["summary"][row["variant"]]["release"] == release
         for turn in row["turns"]:
+            assert transport.trace_headers[turn["trace_id"]]["release"] == turn["release"] == release
             assert turn["trace_id"] in stdout
             root = index[turn["spans"][0]["span_id"]]
             assert root["is_segment"]
@@ -57,6 +97,7 @@ def test_replay_smoke_streams_sdk_spans(tmp_path, monkeypatch, capsys):
                 assert attrs["gen_ai.conversation.id"] == row["conversation_id"]
                 assert attrs["gen_ai.agent.name"] == row["agent_name"]
                 assert attrs["sentry.op"] == local["op"]
+                assert attrs["sentry.release"] == release
                 assert attrs["user.id"] == "oncall-07" and attrs["user.name"] == "Alex Ops"
                 for k, v in local["attributes"].items():
                     assert attrs[k] == v

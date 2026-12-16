@@ -122,17 +122,16 @@ def _run_live_incident(incident_id: str, custom_prompt: str | None) -> dict[str,
         if inc is None:
             inc = incidents[0]
 
-        use_live_llm = bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("TRACEGATE_LIVE_LLM"))
+        use_live_llm = bool(os.environ.get("OPENAI_API_KEY") or os.environ.get("TRACEGATE_LIVE_LLM"))
         run_tag = uuid.uuid4().hex[:8]
 
-        async def _run_pair() -> dict[str, Any]:
+        async def _run_pair(backend: Any) -> dict[str, Any]:
             pair: dict[str, Any] = {}
             for variant in ("v0_naive", "v1_tracegate"):
-                backend = llm_mod.Live() if (use_live_llm and hasattr(llm_mod, "Live")) else llm_mod.Replay()
                 conv_id = f"live-{variant}-{inc.id.lower()}-{run_tag}"
                 agent = agents_mod.Agent(inc, variant, backend, conv_id)
                 turns = []
-                epoch = _time.time()
+                epoch = _time.time() - 180
                 for t in (1, 2, 3):
                     turn_out = await agent.turn(t, epoch)
                     turns.append(turn_out)
@@ -141,6 +140,7 @@ def _run_live_incident(incident_id: str, custom_prompt: str | None) -> dict[str,
                 rca_ok = final_resp.get("cause") == inc.expected_rca
                 pair[variant] = {
                     "agent_name": agents_mod.AGENTS.get(variant, variant),
+                    "release": turns[0]["release"],
                     "conversation_id": conv_id,
                     "resolved": rca_ok,
                     "rca_correct": rca_ok,
@@ -157,13 +157,19 @@ def _run_live_incident(incident_id: str, custom_prompt: str | None) -> dict[str,
                 **pair,
             }
 
-        conv = asyncio.run(_run_pair())
-        if sentry_on:
-            try:
-                import sentry_sdk
-                sentry_sdk.flush(timeout=5.0)
-            except Exception:
-                pass
+        async def _run() -> dict[str, Any]:
+            if not use_live_llm:
+                return await _run_pair(llm_mod.Replay())
+            import httpx
+
+            async with httpx.AsyncClient(timeout=90) as client:
+                return await _run_pair(llm_mod.Live(client))
+
+        try:
+            conv = asyncio.run(_run())
+        finally:
+            if sentry_on:
+                telemetry_mod.flush_sentry()
         mode_note = "live LLM" if use_live_llm else "replay backend"
         sentry_note = "and flushed spans to Sentry" if sentry_on else "(SENTRY_DSN not set)"
         return {

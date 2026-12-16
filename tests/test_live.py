@@ -14,7 +14,8 @@ from tracegate.scenarios import INCIDENTS
 from tracegate.tools import PRIMARY, Tools
 
 
-def test_live_cli_and_flush(monkeypatch, tmp_path):
+@pytest.mark.parametrize("command", ["benchmark", "preflight"])
+def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
     model_calls = []
     envelopes = []
     fixtures = Tools(INCIDENTS[0])
@@ -62,20 +63,42 @@ def test_live_cli_and_flush(monkeypatch, tmp_path):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         port = server.server_port
-        monkeypatch.setenv("OPENAI_BASE_URL", f"http://127.0.0.1:{port}/v1/")
-        monkeypatch.setenv("OPENAI_API_KEY", "test-only-key")
-        monkeypatch.setenv("TRACEGATE_MODEL", "sample-model")
-        monkeypatch.setenv("TRACEGATE_PROVIDER", "litellm")
-        monkeypatch.setenv("SENTRY_DSN", f"http://public@127.0.0.1:{port}/1")
+        config = {
+            "OPENAI_BASE_URL": f"http://127.0.0.1:{port}/v1/",
+            "OPENAI_API_KEY": "test-only-key",
+            "TRACEGATE_MODEL": "sample-model",
+            "TRACEGATE_PROVIDER": "litellm",
+            "SENTRY_DSN": f"http://public@127.0.0.1:{port}/1",
+        }
+        if command == "preflight":
+            (tmp_path / ".env").write_text("\n".join(f"{k}={v}" for k, v in config.items()))
+            monkeypatch.setenv("OPENAI_API_KEY", "must-ignore-shell-key")
+            args = ["preflight"]
+            filename = "preflight.json"
+        else:
+            for k, v in config.items():
+                monkeypatch.setenv(k, v)
+            args = ["benchmark", "--mode", "live", "--limit", "1", "--output", "artifacts/live.json"]
+            filename = "live.json"
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            cli.main(["benchmark", "--mode", "live", "--limit", "1", "--output", "artifacts/live.json"])
+            cli.main(args)
         finally:
             server.shutdown()
             thread.join()
-    text = (tmp_path / "artifacts/live.json").read_text()
+    text = (tmp_path / "artifacts" / filename).read_text()
     report = json.loads(text)
+    captured = capsys.readouterr()
+    if command == "preflight":
+        assert len(report["conversations"]) == 2
+        assert not (tmp_path / "artifacts/latest_benchmark.json").exists()
+        for row in report["conversations"]:
+            assert f"release={row['release']} conversation_id={row['conversation_id']}" in captured.out
+            for turn in row["turns"]:
+                assert f"trace_id={turn['trace_id']}" in captured.out
+        for sensitive in (config["OPENAI_API_KEY"], config["SENTRY_DSN"], "must-ignore-shell-key"):
+            assert sensitive not in captured.out + captured.err
     assert len(envelopes) == 6 and all(envelopes)
     assert report["mode"] == "live" and report["provider"] == "litellm"
     assert len(model_calls) == sum(s["llm_calls"] for s in report["summary"].values())
@@ -121,3 +144,40 @@ def test_refuses_missing_remote_key(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="2"):
         cli.main(["benchmark", "--mode", "live", "--limit", "1"])
     assert not (tmp_path / "artifacts").exists()
+
+
+@pytest.mark.parametrize(
+    "bad_field,invalid",
+    [
+        ("SENTRY_DSN", "http://private-user@localhost/secret-invalid"),
+        ("OPENAI_API_KEY", ""),
+        ("OPENAI_BASE_URL", "https://private-token@example.org/v1"),
+        ("TRACEGATE_MODEL", ""),
+        ("TRACEGATE_INPUT_USD_PER_M", "private-invalid-rate"),
+    ],
+)
+def test_preflight_rejects_invalid_env_before_sending(tmp_path, monkeypatch, capsys, bad_field, invalid):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "init_sentry", lambda **kwargs: pytest.fail("should not initialize Sentry"))
+    settings = {
+        "OPENAI_API_KEY": "private-api-key",
+        "OPENAI_BASE_URL": "https://example.org/v1",
+        "TRACEGATE_MODEL": "demo",
+        "SENTRY_DSN": "https://private-user@example.org/42",
+    }
+    settings[bad_field] = invalid
+    (tmp_path / ".env").write_text("\n".join(f"{k}={v}" for k, v in settings.items()))
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["preflight"])
+    captured = capsys.readouterr()
+    assert "private" not in captured.out + captured.err
+    assert not (tmp_path / "artifacts").exists()
+
+
+def test_preflight_permits_keyless_ollama(tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "OPENAI_API_KEY=\nOPENAI_BASE_URL=http://127.0.0.1:11434/v1\n"
+        "TRACEGATE_MODEL=qwen3:8b\nSENTRY_DSN=https://test@example.org/42"
+    )
+    assert cli.preflight_settings(env_file)["OPENAI_API_KEY"] == ""
