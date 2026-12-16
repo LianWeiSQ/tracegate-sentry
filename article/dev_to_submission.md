@@ -228,27 +228,27 @@ Fleet-wide Turn 3 mean input dropped from **`13,127` to `3,174` tokens (`-75.8%`
 All six views cover the same live run, `db1fda64382e`. You can follow the trace IDs in the [interactive explorer](https://lianweisq.github.io/tracegate-sentry/).
 
 ### 1. AI Agents Overview Dashboard (`release:tracegate@v0` vs `release:tracegate@v1`)
-![Screenshot 1: Sentry AI Agents overview comparing both releases](UPLOAD_SHOT_1_ON_DEV)
+![Screenshot 1: Sentry AI Agents overview comparing both releases](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/01_agents_overview_dashboard.png)
 *Sentry `Dashboards -> AI Agents (Overview)` comparing `release:tracegate@v0` (`950,042` tokens, `8.23 s` P50, `18` broken tools) against `release:tracegate@v1` (`310,439` tokens, `3.97 s` P50, `0` broken tools) across `run db1fda64382e`.*
 
 ### 2. AI Models View — Exposing Blind Fan-Out Token Burn
-![Screenshot 2: Sentry AI Models token distribution and call volume](UPLOAD_SHOT_2_ON_DEV)
+![Screenshot 2: Sentry AI Models token distribution and call volume](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/02_ai_models_token_cost.png)
 *`Dashboards -> AI Agents -> Models` showing `deepseek-v4.1-flash-1214` call volume dropping from `378` to `203` (`-46.3%`) and total tokens dropping `-67.3%` after Complexity-Gated Adaptive Escalation.*
 
 ### 3. AI Tools View — Pinpointing 18 Live `InvalidTimeWindowError` Failures
-![Screenshot 3: Sentry AI Tools error rate for query_error_events](UPLOAD_SHOT_3_ON_DEV)
+![Screenshot 3: Sentry AI Tools error rate for query_error_events](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/03_ai_tools_error_rate.png)
 *`Dashboards -> AI Agents -> Tools` isolating `query_error_events` failing `18` times (`11.1%` error rate) under `tracegate@v0` and dropping to `0` failures (`0.0%`) under `tracegate@v1`.*
 
 ### 4. Span Waterfall (`tracegate@v0`) — `INC-014` Broken Tool + 3-Route Parallel Fan-Out
-![Screenshot 4: INC-014 v0 waterfall with a rejected query and three parallel calls](UPLOAD_SHOT_4_ON_DEV)
+![Screenshot 4: INC-014 v0 waterfall with a rejected query and three parallel calls](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/04_span_waterfall_v0_broken.png)
 *Live Sentry trace `3305bf30a21e4ec49d251a52fed9f303` (`INC-014`, `stream-ingest`, Turn 1, `10.93 s`): crimson `execute_tool query_error_events` (`InvalidTimeWindowError`) → verbose retry → 3 parallel overlapping `release`/`runtime`/`symptoms` analyst spans → `judge`.*
 
 ### 5. Span Waterfall (`tracegate@v1`) — `INC-014` Preflight Circuit Breaker + Fast Path
-![Screenshot 5: INC-014 v1 waterfall with preflight checks and a single fast route](UPLOAD_SHOT_5_ON_DEV)
+![Screenshot 5: INC-014 v1 waterfall with preflight checks and a single fast route](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/05_span_waterfall_v1_clean.png)
 *Live Sentry trace `024533e7a7164d1798362c7ec1c844dd` (`INC-014`, `stream-ingest`, Turn 1, `4.28 s`): root attributes showing `tracegate.preflight_error=InvalidPatternError` and `tracegate.breaker_open=true`, zero failed tool spans, `artifact://4a11d9700f25` compacted output, and single `fast` reasoning path.*
 
 ### 6. Conversations View — `INC-023` Input Tokens Across Three Turns
-![Screenshot 6: Sentry Conversations input tokens for both INC-023 threads](UPLOAD_SHOT_6_ON_DEV)
+![Screenshot 6: Sentry Conversations input tokens for both INC-023 threads](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/06_conversations_multiturn_bloat.png)
 *`Explore -> Agents -> Conversations` comparing `tracegate-db1fda64382e-INC-023-v0_naive` (`3,460 -> 7,389 -> 13,292` input tokens) against `tracegate-db1fda64382e-INC-023-v1_tracegate` (`1,152 -> 3,117 -> 3,998` input tokens, with `read_artifact_slice` on Turn 2).*
 
 ---
