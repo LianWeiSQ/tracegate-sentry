@@ -96,6 +96,13 @@ def test_deterministic_recursive_redaction():
     assert raw["message"].startswith("Call +1")
 
 
+def test_gateway_key_and_bearer_redaction():
+    sample = "-".join(("sk", "bf", "dummy_1234" * 3))
+    assert redact(sample) == "[KEY]"
+    assert redact(f"Bearer {sample}") == "[AUTH]"
+    assert redact(f"Authorization: Bearer {sample}") == "Authorization: [REDACTED]"
+
+
 def test_export_has_no_fixture_pii_or_labels_in_prompts(replay):
     artifact = json.dumps(replay)
     assert "@example.invalid" not in artifact and "192.0.2." not in artifact

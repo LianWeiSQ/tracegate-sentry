@@ -100,7 +100,7 @@ class Agent:
                     ),
                 }
             )
-            if definition:
+            if definition and (self.backend.mode == "replay" or reply.native_tool_call):
                 span.attributes["gen_ai.response.tool_calls"] = encode(
                     [
                         {
@@ -150,6 +150,22 @@ class Agent:
             },
         }
         task = {"alert": self.incident.alert, "prior": self.prior, "request": self.prompt}
+        if turn == 1:
+            # The paging dashboard exports a saved search with a relative window.
+            # The service now requires a bounded ISO interval. Both planners see
+            # the same export, but v0 uses the legacy, permissive tool catalog.
+            task["saved_search"] = {
+                "service": self.incident.service,
+                "time_window": "last_1h",
+                "pattern": self.incident.fingerprint,
+            }
+            if not self.adaptive:
+                schema = definition["function"]["parameters"]
+                schema["required"] = ["service", "pattern"]
+                schema["properties"]["time_window"] = {
+                    "type": "string",
+                    "description": "Saved search window or use start_ts and end_ts.",
+                }
         instructions = (
             f"Call {tool} exactly once using the alert. Use the prior diagnosis for a canary. "
             "If function calling is unavailable, return just the arguments as JSON."

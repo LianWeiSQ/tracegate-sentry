@@ -17,6 +17,28 @@ RELEASES = {"v0_naive": "tracegate@v0", "v1_tracegate": "tracegate@v1"}
 _clients: ContextVar[dict[str, sentry_sdk.Client] | None] = ContextVar("tracegate_clients", default=None)
 
 
+class ReceiptTransport(sentry_sdk.HttpTransport):
+    """Observe actual SDK responses without storing request headers, DSNs or response bodies."""
+
+    def __init__(self, options):
+        super().__init__(options)
+        self.receipts = {}
+
+    def _handle_response(self, response, envelope):
+        trace = envelope.headers.get("trace", {}) if envelope else {}
+        # A long-running trace can span multiple envelopes. Never replace a
+        # rejection with a later successful response for the same trace.
+        if trace.get("trace_id") and (response.status != 200 or trace["trace_id"] not in self.receipts):
+            self.receipts[trace["trace_id"]] = (trace.get("release"), response.status)
+        super()._handle_response(response, envelope)
+
+    def _handle_request_error(self, envelope, loss_reason="network", record_reason="network_error"):
+        trace = envelope.headers.get("trace", {}) if envelope else {}
+        if trace.get("trace_id") and loss_reason == "network":
+            self.receipts[trace["trace_id"]] = (trace.get("release"), None)
+        super()._handle_request_error(envelope, loss_reason, record_reason)
+
+
 def _strip_command_line(span, hint):
     # The SDK adds argv to segment spans independently of our attribute set.
     span["attributes"].pop("process.command_args", None)
@@ -28,6 +50,7 @@ def init_sentry(*, dsn: str | None = None, **options) -> bool:
         dsn = os.getenv("SENTRY_DSN")
     if not dsn:
         return False
+    options.setdefault("transport", ReceiptTransport)
     settings = dict(
         dsn=dsn,
         traces_sample_rate=1.0,
@@ -50,15 +73,21 @@ def init_sentry(*, dsn: str | None = None, **options) -> bool:
     return True
 
 
-def flush_sentry() -> None:
+def flush_sentry() -> dict | None:
     """Drain both release clients, including on early exit from a live run."""
     clients = _clients.get()
     if not clients:
         return
+    receipts = {}
     for client in clients.values():
         client.flush(timeout=30)
+        if receipts is not None and isinstance(client.transport, ReceiptTransport):
+            receipts.update(client.transport.receipts)
+        else:
+            receipts = None
     clients[RELEASES["v1_tracegate"]].close()
     _clients.set(None)
+    return receipts
 
 
 @dataclass

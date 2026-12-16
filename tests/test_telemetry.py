@@ -110,6 +110,25 @@ def test_replay_smoke_streams_sdk_spans(tmp_path, monkeypatch, capsys):
     assert "192.0.2." not in json.dumps(transport.spans)
 
 
+def test_concurrent_incidents_do_not_mix_conversation_or_release():
+    class ConcurrentReplay(Replay):
+        # Exercise live scheduling without making any provider requests.
+        mode = "live"
+
+    transport = Capture()
+    init_sentry(dsn="https://fake@example.invalid/1", transport=transport)
+    try:
+        report = asyncio.run(benchmark(ConcurrentReplay(), limit=5))
+    finally:
+        flush_sentry()
+    expected = {turn["trace_id"]: row for row in report["conversations"] for turn in row["turns"]}
+    assert len(expected) == len(transport.trace_headers) == 30
+    for span in transport.spans:
+        row = expected[span["trace_id"]]
+        assert span["attributes"]["gen_ai.conversation.id"]["value"] == row["conversation_id"]
+        assert transport.trace_headers[span["trace_id"]]["release"] == row["release"]
+
+
 def test_smoke_requires_dsn(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match="2"):

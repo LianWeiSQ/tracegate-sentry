@@ -1,5 +1,6 @@
 """Paired benchmark execution and metrics derived from recorded model usage."""
 
+import asyncio
 import math
 import statistics
 import time
@@ -49,9 +50,20 @@ def summarize(variant, conversations, rates):
 async def benchmark(backend: Live | Replay, limit: int = 24, rates: Rates = Rates()) -> dict:
     if not 1 <= limit <= len(INCIDENTS):
         raise ValueError("limit must be between 1 and 24")
-    rows = []
     group = uuid4().hex[:12] if sentry_sdk.is_initialized() or backend.mode == "live" else "offline"
-    for inc in INCIDENTS[:limit]:
+    # Only independent incidents overlap. Turns within each conversation and
+    # the two policies within a pair remain ordered. At most 12 model requests.
+    capacity = asyncio.Semaphore(4 if backend.mode == "live" else 1)
+
+    async def run_pair(inc):
+        async with capacity:
+            rows = await run_variants(inc)
+            if backend.mode == "live":
+                print(f"Completed {inc.id} for both releases", flush=True)
+            return rows
+
+    async def run_variants(inc):
+        rows = []
         for variant, agent_name in AGENTS.items():
             cid = f"tracegate-{group}-{inc.id}-{variant}"
             agent = Agent(inc, variant, backend, cid, rates)
@@ -83,6 +95,10 @@ async def benchmark(backend: Live | Replay, limit: int = 24, rates: Rates = Rate
                     "turns": turns,
                 }
             )
+        return rows
+
+    pairs = await asyncio.gather(*(run_pair(inc) for inc in INCIDENTS[:limit]))
+    rows = [row for pair in pairs for row in pair]
     return {
         "schema_version": 1,
         "mode": backend.mode,

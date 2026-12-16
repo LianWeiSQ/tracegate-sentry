@@ -7,29 +7,35 @@
       title: "Blind 3-Route Parallel Fan-Out",
       sentry_bonus_tag: "Wasted Tokens",
       symptom: "v0 launches 3 parallel specialist analysts (release, runtime, symptoms) + judge on every turn regardless of severity or signal conflict.",
-      fix: "Complexity-Gated Adaptive Escalation: single fast path on routine turns (48/72 turns); 2 analysts + judge only on critical, conflicting, or failed-canary turns (24/72)."
+      fix: "Routine turns use one fast route. A critical incident, conflicting evidence or a failed canary brings in two analysts and a judge."
     },
     {
       id: "retry_storm",
-      title: "Schema-Mismatch Retry Storms",
+      title: "Schema-Mismatch Retries",
       sentry_bonus_tag: "Broken Tool Calls",
-      symptom: "Unvalidated tool arguments trigger 45 failed gen_ai.execute_tool spans (InvalidPatternError / schema errors) and verbose stack-trace LLM retry loops.",
-      fix: "Pre-Execution Schema Contract + Fingerprinted Circuit Breaker: validates before execution, emits one concise hint, and opens breaker on duplicate fingerprints (45 -> 0 failed tools)."
+      symptom: "The old tool catalog accepts a saved search window such as last_1h. The service requires two timestamps. v0 sends the raw arguments and retries with the full traceback.",
+      fix: "v1 validates against the service contract before execution, gives one correction and stops repeated argument fingerprints."
     },
     {
       id: "context_bloat",
-      title: "Quadratic Multi-Turn Payload Bloat",
+      title: "Growing Conversation History",
       sentry_bonus_tag: "Conversations + Wasted Tokens",
-      symptom: "Raw 12-18 KiB event and diff payloads accumulate verbatim in conversation history, inflating mean input tokens from 3,348 (T1) -> 8,880 (T2) -> 14,599 (T3).",
-      fix: "Artifact-Pointer Tool Compaction (artifact://<sha256>) + read_artifact_slice: keeps digests under 350 tokens and flattens Turn 3 mean input to 2,713 (-81.4%)."
+      symptom: "v0 carries 12–18 KiB event and diff payloads into later turns. The token curve shows how much input the model processes again.",
+      fix: "v1 keeps a short digest and an artifact:// pointer. It reads a slice when the judge needs matched revision cohorts."
     }
   ];
 
-  const DEFAULT_TRADEOFFS = [
-    "Adaptive escalation still runs 2 parallel analysts + 1 judge on 24/72 critical or conflicting turns (keeping Turn-2/3 P95 at 5,943 ms)—necessary because forcing fast-path-only drops RCA accuracy from 24/24 to 20/24.",
-    "Preflight validation eliminates all 45 broken tool calls (0 failures in v1), while still spending 14,896 retry tokens on one concise schema-hint turn before opening the fingerprinted circuit breaker.",
-    "On escalated Turn-2 incidents, v1 executes one extra read_artifact_slice tool call to fetch matched revision cohorts from the artifact://<sha256> store when the compact digest alone is not enough."
-  ];
+  function tradeoffs(data) {
+    const turns = data.conversations.flatMap(c => c.v1_tracegate.turns);
+    const escalated = turns.filter(t => t.spans.some(s => s.attributes["tracegate.route"] === "judge"));
+    const slices = turns.flatMap(t => t.spans).filter(s => s.attributes["gen_ai.tool.name"] === "read_artifact_slice");
+    const {v0_naive: before, v1_tracegate: after} = data.summary;
+    return [
+      `v1 still sent ${escalated.length} of ${turns.length} turns to two analysts and a judge. Its overall p95 turn latency was ${fmtMs(after.p95_latency_ms)}.`,
+      `Failed tool calls went from ${fmtInt(before.broken_tool_calls)} to ${fmtInt(after.broken_tool_calls)}. Correcting v1 planner arguments still consumed ${fmtInt(after.wasted_retry_tokens)} retry tokens.`,
+      `Mean turn 3 input went from ${fmtInt(before.avg_turn3_input_tokens)} to ${fmtInt(after.avg_turn3_input_tokens)} tokens. v1 made ${slices.length} extra artifact reads for cohort comparisons.`
+    ];
+  }
 
   const state = {
     data: null,
@@ -79,6 +85,10 @@
   function pctReduction(oldVal, newVal) {
     if (!oldVal) return 0;
     return ((oldVal - newVal) / oldVal) * 100;
+  }
+
+  function formatReduction(reduction) {
+    return `${reduction > 0 ? "−" : reduction < 0 ? "+" : ""}${Math.abs(reduction)}%`;
   }
 
   function inferSpanHighlight(span) {
@@ -148,8 +158,8 @@
     const broken = v?.broken_tool_calls ?? turns.reduce((a, t) => a + t.broken_tool_calls, 0);
     const rcaCorrect = v?.rca_correct ?? v?.resolved ?? v?.correct ?? true;
     const lastTurnResp = turns[turns.length - 1]?.assistant_response || "";
-    const inRate = pricing?.input_usd_per_m ?? 0.15;
-    const outRate = pricing?.output_usd_per_m ?? 0.60;
+    const inRate = pricing?.input_usd_per_million ?? pricing?.input_usd_per_m ?? 0.15;
+    const outRate = pricing?.output_usd_per_million ?? pricing?.output_usd_per_m ?? 0.60;
     const estCost = (inTok * inRate + outTok * outRate) / 1_000_000;
     return {
       ...v,
@@ -170,7 +180,7 @@
 
   function inferPathology(conv, v0, v1) {
     if (conv.primary_pathology) return conv.primary_pathology;
-    if (v0.broken_tool_calls >= 2) return "retry_storm";
+    if (v0.broken_tool_calls > 0) return "retry_storm";
     const v0Chats = v0.turns.reduce((a, t) => a + t.spans.filter((s) => s.op === "gen_ai.chat").length, 0);
     const v1Chats = v1.turns.reduce((a, t) => a + t.spans.filter((s) => s.op === "gen_ai.chat").length, 0);
     if ((conv.difficulty === "simple" || conv.complexity === "simple") && v0Chats - v1Chats >= 6) {
@@ -294,10 +304,10 @@
         p95_latency_reduction_pct: Number(pctReduction(s0.p95_latency_ms, s1.p95_latency_ms).toFixed(1)),
         broken_tool_call_reduction_pct: Number(pctReduction(s0.broken_tool_calls, s1.broken_tool_calls).toFixed(1)),
         rca_accuracy_delta_pct: Number(((s1.rca_accuracy_pct || 0) - (s0.rca_accuracy_pct || 0)).toFixed(1)),
-        tradeoffs: DEFAULT_TRADEOFFS
+        tradeoffs: tradeoffs(data)
       };
     } else if (!Array.isArray(data.summary.deltas.tradeoffs) || data.summary.deltas.tradeoffs.length === 0) {
-      data.summary.deltas.tradeoffs = DEFAULT_TRADEOFFS;
+      data.summary.deltas.tradeoffs = tradeoffs(data);
     }
 
     return data;
@@ -316,12 +326,7 @@
         };
         const benchResp = await fetch("/api/benchmark", { cache: "no-store" });
         if (benchResp.ok) {
-          const srcHeader = benchResp.headers.get("X-TraceGate-Source") || health.benchmark_source || "sample";
           const json = await benchResp.json();
-          state.sourceIsLive = srcHeader === "artifacts";
-          state.sourceLabel = state.sourceIsLive
-            ? "Live Benchmark (artifacts/latest_benchmark.json)"
-            : "Bundled Fixture (24 Conversations / 72 Turns)";
           return normalizeBenchmark(json);
         }
       }
@@ -334,8 +339,6 @@
       const artResp = await fetch("../artifacts/latest_benchmark.json", { cache: "no-store" });
       if (artResp.ok) {
         const json = await artResp.json();
-        state.sourceIsLive = true;
-        state.sourceLabel = "Benchmark Artifact (artifacts/latest_benchmark.json)";
         return normalizeBenchmark(json);
       }
     } catch (_) {
@@ -348,12 +351,12 @@
       throw new Error(`Failed to load sample_benchmark.json (${sampleResp.status})`);
     }
     const json = await sampleResp.json();
-    state.sourceIsLive = false;
-    state.sourceLabel = "Bundled Benchmark Fixture (24 Conversations / 72 Turns)";
     return normalizeBenchmark(json);
   }
 
   function updateHeaderBadges() {
+    state.sourceIsLive = state.data.mode === "live";
+    state.sourceLabel = state.sourceIsLive ? `Live run · ${state.data.model}` : "Deterministic replay";
     const srcPill = document.getElementById("data-source-pill");
     const srcLabel = document.getElementById("data-source-label");
     srcPill.className = `pill ${state.sourceIsLive ? "live" : "fixture"}`;
@@ -384,34 +387,34 @@
       {
         label: `Total Tokens (${s0.turn_count || 72} Turns)`,
         main: fmtInt(s1.total_tokens),
-        delta: `-${d.token_reduction_pct}%`,
+        delta: formatReduction(d.token_reduction_pct),
         v0: `v0: ${fmtInt(s0.total_tokens)}`,
         v1: `v1: ${fmtInt(s1.total_tokens)}`,
-        good: true
+        good: d.token_reduction_pct >= 0
       },
       {
-        label: "Cost / Resolved Incident",
+        label: "Est. cost / correct RCA",
         main: fmtUsd(s1.cost_per_resolved_incident_usd),
-        delta: `-${d.cost_per_resolved_reduction_pct}%`,
+        delta: formatReduction(d.cost_per_resolved_reduction_pct),
         v0: `v0: ${fmtUsd(s0.cost_per_resolved_incident_usd)}`,
         v1: `v1: ${fmtUsd(s1.cost_per_resolved_incident_usd)}`,
-        good: true
+        good: d.cost_per_resolved_reduction_pct >= 0
       },
       {
         label: "P95 Turn Latency",
         main: fmtMs(s1.p95_latency_ms),
-        delta: `-${d.p95_latency_reduction_pct}%`,
+        delta: formatReduction(d.p95_latency_reduction_pct),
         v0: `v0: ${fmtMs(s0.p95_latency_ms)}`,
         v1: `v1: ${fmtMs(s1.p95_latency_ms)}`,
-        good: true
+        good: d.p95_latency_reduction_pct >= 0
       },
       {
         label: "Broken Tool Calls",
         main: `${fmtInt(s1.broken_tool_calls)} (${s1.tool_error_rate_pct ?? 0}%)`,
-        delta: `-${d.broken_tool_call_reduction_pct}%`,
+        delta: formatReduction(d.broken_tool_call_reduction_pct),
         v0: `v0: ${fmtInt(s0.broken_tool_calls)} (${s0.tool_error_rate_pct ?? 0}%)`,
         v1: `v1: ${fmtInt(s1.broken_tool_calls)}`,
-        good: true
+        good: d.broken_tool_call_reduction_pct >= 0
       },
       {
         label: `RCA Accuracy (${s0.conversation_count || 24} Incidents)`,
@@ -494,7 +497,7 @@
 
   function renderConversationList() {
     const filtered = getFilteredConversations();
-    document.getElementById("conv-count-label").textContent = `${filtered.length} of ${state.data.conversations.length} conversations`;
+    document.getElementById("conv-count-label").textContent = `${filtered.length} of ${state.data.conversations.length} pairs`;
 
     if (filtered.length > 0 && !filtered.some((x) => x.idx === state.selectedConvIndex)) {
       state.selectedConvIndex = filtered[0].idx;
@@ -521,7 +524,7 @@
           </div>
           <div class="conv-title">${escapeHtml(conv.title)}</div>
           <div class="conv-meta">
-            <span>${fmtInt(v0.total_tokens)} &rarr; ${fmtInt(v1.total_tokens)} tok (-${dropPct}%)</span>
+            <span>${fmtInt(v0.total_tokens)} &rarr; ${fmtInt(v1.total_tokens)} tok (${formatReduction(dropPct)})</span>
             <span class="${v0.broken_tool_calls > 0 ? "err-count" : ""}">${v0.broken_tool_calls} err</span>
           </div>
         </button>`;
@@ -561,8 +564,8 @@
           </div>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-          <span class="delta-badge good">Tokens -${tokDrop}%</span>
-          <span class="delta-badge good">Latency -${latDrop}%</span>
+          <span class="delta-badge ${tokDrop >= 0 ? "good" : "warn"}">Tokens ${formatReduction(tokDrop)}</span>
+          <span class="delta-badge ${latDrop >= 0 ? "good" : "warn"}">Latency ${formatReduction(latDrop)}</span>
           <span class="delta-badge ${v1.broken_tool_calls === 0 ? "good" : "warn"}">Broken Tools: ${v0.broken_tool_calls} &rarr; ${v1.broken_tool_calls}</span>
         </div>
       </div>
@@ -577,7 +580,7 @@
         <div class="rca-box v1">
           <div class="rca-box-head">
             <span class="mono">v1-tracegate (${escapeHtml(v1.conversation_id)})</span>
-            <span class="${v1.rca_correct ? "status-ok" : "status-fail"}">${v1.rca_correct ? "RCA Correct" : "Partial RCA (Needs Dereference)"} &bull; ${fmtInt(v1.total_tokens)} tok &bull; ${fmtUsd(v1.cost_usd)}</span>
+            <span class="${v1.rca_correct ? "status-ok" : "status-fail"}">${v1.rca_correct ? "RCA Correct" : "RCA Missed"} &bull; ${fmtInt(v1.total_tokens)} tok &bull; ${fmtUsd(v1.cost_usd)}</span>
           </div>
           <div style="color: var(--text-muted);">${escapeHtml(v1.root_cause_summary)}</div>
         </div>

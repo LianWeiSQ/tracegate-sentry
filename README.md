@@ -13,7 +13,7 @@ uv venv .venv
 source .venv/bin/activate
 uv pip install -e '.[test]'
 pytest -q
-SENTRY_DSN='' python -m tracegate.cli benchmark --mode replay --output artifacts/latest_benchmark.json
+SENTRY_DSN='' python -m tracegate.cli benchmark --mode replay --output artifacts/replay.json
 ```
 
 Alternatively, use `python3 -m venv .venv` and `python -m pip install -e '.[test]'` after activation. Replay needs no API key or network. A nonempty `SENTRY_DSN` enables trace delivery in both modes. The `benchmark` command reads the current directory's `.env` file and gives existing environment variables precedence.
@@ -28,33 +28,38 @@ Start the zero-dependency local explorer (auto-loads `artifacts/latest_benchmark
 
 Open `http://127.0.0.1:8080` to inspect the Executive A/B Scorecard, Multi-Turn `Conversations` input token curve, side-by-side Sentry-style GenAI span waterfalls, and OpenTelemetry `gen_ai.*` span attributes. Clicking **Run Live Incident** calls `POST /api/run-incident` to run a fresh `v0_naive` vs `v1_tracegate` pair via `src/tracegate` (and flushes real spans to Sentry when `SENTRY_DSN` is set).
 
-## Read the paired replay
+## Read the paired live benchmark
 
-The [recorded run](artifacts/latest_benchmark.json) used Python 3.13.13 and sentry-sdk 3.1.0. **v1 used 74.5% fewer tokens and reduced estimated cost by 72.6%.** Both agents identified the correct final cause on every fixture. Replay models token counts, latency and errors deterministically. Its estimates describe this workload and assumptions only.
+The [recorded run](artifacts/latest_benchmark.json) used `deepseek-v4.1-flash-1214` on December 16, 2026, from 11:40:28 to 11:46:29 UTC. Both releases got all 24 final diagnoses right. **v1 used 67.3% fewer tokens, cut p95 turn latency by 46.8% and reduced failed tool executions from 18 to zero.**
 
-| Metric | v0 naive | v1 TraceGate |
+Sentry returned HTTP 200 for all 144 trace IDs with matching releases. The two agents produced 1,040 spans. The provider reported usage on all 581 model calls, including 165 native function calls. The costs below use the configured illustrative rates of $0.15 and $0.60 per million input and output tokens. They are estimates. The Python SDK version was 3.1.0.
+
+| Metric | tracegate@v0 | tracegate@v1 |
 | --- | ---: | ---: |
-| Incidents / turns | 24 / 72 | 24 / 72 |
-| Final RCA correct | 24/24 | 24/24 |
-| Input tokens | 643,827 | 159,467 |
-| Output tokens | 22,048 | 10,286 |
-| Total tokens | 665,875 | 169,753 |
-| Estimated USD | 0.10980285 | 0.03009165 |
-| USD per correct RCA | 0.00457512 | 0.00125382 |
-| Turn latency p50 / p95, ms | 7,237.5 / 9,323 | 3,670 / 5,943 |
-| Chat calls | 405 | 209 |
-| Executed tools | 189 | 153 |
-| Failed tool calls | 45 | 0 |
-| Retry tokens | 51,615 | 14,896 |
-| Mean input tokens, turn 1 | 3,347.50 | 1,560.67 |
-| Mean input tokens, turn 2 | 8,879.75 | 2,370.83 |
-| Mean input tokens, turn 3 | 14,598.88 | 2,712.96 |
+| Incidents | 24 | 24 |
+| Turns | 72 | 72 |
+| Final RCAs correct | 24 | 24 |
+| RCA accuracy (fraction) | 1.0 | 1.0 |
+| Input tokens | 568,180 | 165,784 |
+| Output tokens | 381,862 | 144,655 |
+| Total tokens | 950,042 | 310,439 |
+| Estimated USD | 0.31434420 | 0.11166060 |
+| USD per correct RCA | 0.01309767 | 0.00465253 |
+| Turn p50 ms | 8,228.418 | 3,970.333 |
+| Turn p95 ms | 34,567.101 | 18,379.327 |
+| Model calls | 378 | 203 |
+| Tool calls | 162 | 153 |
+| Broken calls | 18 | 0 |
+| Retry tokens | 22,125 | 3,477 |
+| Mean inputs T1 / T2 / T3 | 3,187.25 / 7,360.38 / 13,126.54 | 1,492.75 / 2,240.46 / 3,174.46 |
 
 ### Three traces worth inspecting
 
-- **INC-001, checkout-api.** The brackets in `PoolTimeout[42]` require escaping. In turn one, v0 dispatches two invalid queries, sends stack traces back to the model, then launches three analysts and a judge. v1 catches the bad pattern before execution. A repeated argument fingerprint opens the breaker and the agent uses validated alert fields. Inspect `tracegate.preflight_error`, `tracegate.schema_hint` and `tracegate.breaker_open` on the root.
-- **INC-023, notification-hub.** Compare the last chat request on turn three. v0 carries the event sample and rollout diff in its history. v1 keeps content-addressed digests and reads a matched revision comparison through `read_artifact_slice`. Total input for that turn drops from 14,647 to 3,638 tokens.
-- **INC-021, media-origin.** Error events point to a preload change, while the origin shield miss rate rises from 6% to 67%. The old revision also has elevated errors. A rollback canary still shows 13.7% errors against a 15% control. The judge changes the diagnosis to the cold shield and holds rollout. The alternate mitigation still needs testing.
+- **INC-014, stream-ingest.** The baseline sent both ISO timestamps and `time_window=last_1h`. The tool rejected the redundant field with `InvalidTimeWindowError`. After one retry, three analysts ran in parallel before a judge synthesized their findings. Turn one took 10.93 seconds. On v1 the model repeated an invalid regex for `UnknownField[19]`. The preflight check and duplicate breaker caught it before execution. The turn took 4.28 seconds. Look for `tracegate.preflight_error` and `tracegate.breaker_open` on the v1 root.
+- **INC-023, notification-hub.** In turn two v1 requested the matched revision cohorts through `read_artifact_slice`. Its turn-three input was 3,998 tokens against 13,292 for v0. The escalated v1 turn still took 21.13 seconds versus 19.87 seconds for v0. Lower input volume did not guarantee lower latency.
+- **INC-004, mail-relay.** The v1 diagnosis changed from dependency to deploy in turn two, then back to dependency after the failed rollback canary. The final cause was correct and the mitigation stayed on hold.
+
+In Sentry, filter the full run by the conversation prefix `tracegate-db1fda64382e-` or use the complete IDs from the explorer. The paired first-turn waterfall IDs for INC-014 are `3305bf30a21e4ec49d251a52fed9f303` (v0) and `024533e7a7164d1798362c7ec1c844dd` (v1). The replay simulator uses the same scenarios but has its own deterministic counts and synthetic timing.
 
 ## Connect Sentry and a model
 
@@ -80,7 +85,7 @@ For one paid live pair with a DSN and model key already configured in `.env`, ru
 .venv/bin/python -m tracegate.cli benchmark --mode live --limit 1 --sentry-smoke --output artifacts/live_smoke.json
 ```
 
-For all 24 pairs, remove the smoke flag and limit. A full live run can make hundreds of paid requests. Keep the live output separate from the reference replay.
+For all 24 pairs, remove the smoke flag and limit. A full live run can make hundreds of paid requests. The benchmark runs up to four independent incidents at once. Each pair runs v0 then v1, with three ordered turns per conversation. The CLI checks each trace ID and release against HTTP 200 responses from Sentry after both clients flush. Check the Sentry UI separately for indexing.
 
 ```sh
 .venv/bin/python -m tracegate.cli benchmark --mode live --output artifacts/live_benchmark.json
@@ -98,10 +103,12 @@ Both modes run the same local, read-only incident tools. Live sends synthetic ev
 | 2 · Correlation | `fetch_git_blame_diff` | `inspect_service_metrics` compares the release with a control |
 | 3 · Mitigation | `run_canary_check` | `draft_postmortem` records the cause, evidence and rollout decision |
 
-Both agents make a shared planning call before diagnosis. The model supplies primary tool arguments. The orchestrator runs the follow-up tools. Tool execution always happens after the relevant chat span ends.
+Each agent makes a planning call before diagnosis. The model supplies primary tool arguments. The orchestrator runs the follow-up tools. Tool execution always happens after the relevant chat span ends.
+
+Both planners receive the same alert timestamps and a dashboard search saved with `time_window=last_1h`. The baseline uses an older catalog that still offers the relative window as an alternative to timestamps. The actual service requires `start_ts` and `end_ts`. v1 uses the current service schema and checks arguments before dispatch. In live mode, failures are counted only when the model's actual arguments are rejected by the tool.
 
 - `incident-triage-v0-naive` forwards raw arguments to the tool, retries rejected calls with verbose errors, and runs three parallel hypotheses plus a judge on every turn. The conversation logger appends the complete tool returns at turn close, including 12–18 KiB event and diff payloads.
-- `incident-triage-v1-tracegate` validates arguments against strict contracts. It gives one corrective hint, detects duplicate canonical arguments and falls back to validated values derived from the alert or prior diagnosis. It runs a single diagnostic route for ordinary turns. Critical impact, conflicting evidence or a failed canary triggers two analysts and a judge. In replay, 48 turns followed the fast path and 24 escalated.
+- `incident-triage-v1-tracegate` validates arguments against strict contracts. It gives one corrective hint, detects duplicate canonical arguments and falls back to validated values derived from the alert or prior diagnosis. It runs a single diagnostic route for ordinary turns. Critical impact, conflicting evidence or a failed canary triggers two analysts and a judge. In the recorded live run, 44 turns followed the fast path and 28 escalated.
 - v1 stores scrubbed payloads in a conversation-local memory store under `artifact://<first 12 SHA-256 hex digits>`. Digests stay under 350 estimated tokens on these fixtures. `read_artifact_slice(artifact_id, key_or_line_range)` retrieves a top-level key or a bounded, one-based inclusive line range. The store expires with the conversation.
 
 The [24 fixtures](src/tracegate/scenarios.py) contain eight simple, ten medium and six conflicting incidents. Only the scorer reads the expected label. The replay model reasons over observations, analyst proposals, matched error rates and canary results. Forcing the fast path for every turn lowers v1 to **20/24** in the [ablation test](tests/test_benchmark.py). RCA accuracy measures the final choice between the deployment and dependency mechanisms. A correct diagnosis can still require a rollout hold.

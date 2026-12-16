@@ -36,6 +36,7 @@ class Reply:
     output_tokens: int
     duration_ms: int = 0
     estimated_usage: bool = False
+    native_tool_call: bool = False
 
 
 def tokens(text: str) -> int:
@@ -79,7 +80,14 @@ class Live:
             "openrouter.ai": "openrouter",
             "dashscope.aliyuncs.com": "alibaba",
             "dashscope-intl.aliyuncs.com": "alibaba",
-        }.get(host, "ollama" if local and ":11434" in base else "openai_compatible")
+        }.get(
+            host,
+            "ollama"
+            if local and ":11434" in base
+            else "deepseek"
+            if self.model.startswith("deepseek-")
+            else "openai_compatible",
+        )
         self.key = settings.get("OPENAI_API_KEY")
         if not self.key and not local:
             raise ValueError("live mode requires OPENAI_API_KEY for a remote provider")
@@ -91,7 +99,18 @@ class Live:
         if definition:
             body["tools"] = [definition]
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
-        response = await self.client.post(self.endpoint, headers=headers, json=body)
+        # Bound retries to transient service failures. Schema re-planning is a
+        # separate model call recorded by Agent.primary, never retried here.
+        for attempt in range(4):
+            try:
+                response = await self.client.post(self.endpoint, headers=headers, json=body)
+            except (httpx.ConnectError, httpx.ConnectTimeout):
+                if attempt == 3:
+                    raise
+            else:
+                if response.status_code not in {429, 500, 502, 503, 504} or attempt == 3:
+                    break
+            await asyncio.sleep(2**attempt)
         if not response.is_success:
             raise RuntimeError(f"Chat Completions returned HTTP {response.status_code}")
         try:
@@ -120,6 +139,7 @@ class Live:
             prompt if prompt is not None else prompt_tokens(messages, definition),
             completion if completion is not None else tokens(text),
             estimated_usage=prompt is None or completion is None,
+            native_tool_call=bool(calls and definition),
         )
 
 

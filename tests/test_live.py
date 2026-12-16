@@ -4,6 +4,7 @@ import asyncio
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -51,6 +52,7 @@ def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
                     "choices": [{"message": message}],
                     "usage": {"prompt_tokens": 125, "completion_tokens": 31, "total_tokens": 156},
                 }
+                message["reasoning_content"] = "private-provider-field"
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -90,6 +92,7 @@ def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
     text = (tmp_path / "artifacts" / filename).read_text()
     report = json.loads(text)
     captured = capsys.readouterr()
+    assert "Sentry HTTP 200 for 6/6 traces with matching releases" in captured.out
     if command == "preflight":
         assert len(report["conversations"]) == 2
         assert not (tmp_path / "artifacts/latest_benchmark.json").exists()
@@ -107,6 +110,7 @@ def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
         assert request["model"] == "sample-model"
         assert "fakeSecret" not in json.dumps(request)
     assert "fakeSecret" not in text and "dev@example" not in text and "test-only-key" not in text
+    assert "private-provider-field" not in text
     for summary in report["summary"].values():
         assert summary["total_input_tokens"] == 125 * summary["llm_calls"]
         assert summary["total_output_tokens"] == 31 * summary["llm_calls"]
@@ -119,6 +123,8 @@ def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
 
 def test_local_no_key_usage_fallback_and_http_failure(monkeypatch):
     monkeypatch.setenv("OPENAI_BASE_URL", "http://localhost:11434/v1")
+    sleep = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep)
 
     async def run():
         def mock(request):
@@ -135,8 +141,21 @@ def test_local_no_key_usage_fallback_and_http_failure(monkeypatch):
             with pytest.raises(RuntimeError, match="HTTP 503") as err:
                 await backend.complete([{"role": "user", "content": "error"}], "fast", None)
             assert "sensitive" not in str(err.value)
+            assert [call.args[0] for call in sleep.await_args_list] == [1, 2, 4]
 
     asyncio.run(run())
+
+
+def test_missing_sentry_receipt_is_reported_as_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SENTRY_DSN", "https://test@example.invalid/42")
+    monkeypatch.setattr(cli, "init_sentry", lambda: True)
+    monkeypatch.setattr(cli, "flush_sentry", lambda: {})
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(["benchmark", "--mode", "replay", "--sentry-smoke"])
+    output = capsys.readouterr()
+    assert "0/6 traces" in output.out and "lack HTTP 200 confirmation" in output.err
+    assert (tmp_path / "artifacts/sentry_smoke.json").is_file()
 
 
 def test_refuses_missing_remote_key(tmp_path, monkeypatch):

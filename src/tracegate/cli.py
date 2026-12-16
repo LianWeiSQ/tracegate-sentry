@@ -129,12 +129,23 @@ def main(argv=None):
         parser.error(str(exc))
     finally:
         if enabled:
-            flush_sentry()
+            receipts = flush_sentry()
     if not preflight:
         print(json.dumps(result["summary"], indent=2))
     print(f"Wrote {args.mode} benchmark to {output}")
     if enabled:
-        print("Flushed Sentry SDK. Verify ingestion in your project.")
+        if receipts is not None:
+            expected = {
+                t["trace_id"]: (row["release"], 200)
+                for row in result["conversations"]
+                for t in row["turns"]
+            }
+            accepted = sum(receipts.get(tid) == value for tid, value in expected.items())
+            print(f"Sentry HTTP 200 for {accepted}/{len(expected)} traces with matching releases.")
+            if accepted != len(expected):
+                parser.error("Some traces lack HTTP 200 confirmation. The local report was saved.")
+        else:
+            print("Flushed Sentry SDK. Verify ingestion in your project.")
         if args.sentry_smoke:
             for row in result["conversations"]:
                 print(f"release={row['release']} conversation_id={row['conversation_id']}")
