@@ -13,7 +13,12 @@ import sentry_sdk.ai
 
 from .privacy import redact
 
-RELEASES = {"v0_naive": "tracegate@v0", "v1_tracegate": "tracegate@v1", "v2_tracegate": "tracegate@v2"}
+RELEASES = {
+    "v0_naive": "tracegate@v0",
+    "v1_tracegate": "tracegate@v1",
+    "v2_tracegate": "tracegate@v2",
+    "v3_tracegate": "tracegate@v3",
+}
 _clients: ContextVar[dict[str, sentry_sdk.Client] | None] = ContextVar("tracegate_clients", default=None)
 
 

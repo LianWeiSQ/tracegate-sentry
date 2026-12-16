@@ -356,8 +356,8 @@ def test_v2_and_all_cli_modes_and_real_sdk_envelopes(tmp_path, monkeypatch):
         flush_sentry()
     output = tmp_path / "artifacts"
     report = json.loads((output / "latest_benchmark_all.json").read_text())
-    assert len(report["conversations"]) == 3
-    assert Counter(transport.headers.values()) == {f"tracegate@v{i}": 3 for i in range(3)}
+    assert len(report["conversations"]) == 4
+    assert Counter(transport.headers.values()) == {f"tracegate@v{i}": 3 for i in range(4)}
     for row in report["conversations"]:
         assert all(transport.headers[t["trace_id"]] == row["release"] for t in row["turns"])
     cli.main(["benchmark", "--variant", "v2", "--limit", "1"])

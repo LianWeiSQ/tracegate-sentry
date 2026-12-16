@@ -75,7 +75,9 @@ def main(argv=None):
     parser.add_argument("command", choices=["benchmark", "preflight"], nargs="?", default="benchmark")
     parser.add_argument("--mode", choices=["live", "replay"])
     parser.add_argument("--limit", type=int, default=24, help="incidents per release (1-24)")
-    parser.add_argument("--variant", choices=["v0", "v1", "v2", "all"], help="default: the v0/v1 pair")
+    parser.add_argument(
+        "--variant", choices=["v0", "v1", "v2", "v3", "all"], help="default: the v0/v1 pair"
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--sentry-smoke",

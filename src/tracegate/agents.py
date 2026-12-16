@@ -10,10 +10,16 @@ from .scenarios import Incident
 from .telemetry import RELEASES, TurnTrace
 from .tools import LATENCIES, PRIMARY, SCHEMAS, Tools, ToolSchemaError, fingerprint
 from .v2 import V2Policy
+from .v3 import V3Policy
 
 # AGENTS is the public default pair used by the existing A/B explorer and tests.
 AGENTS = {"v0_naive": "incident-triage-v0-naive", "v1_tracegate": "incident-triage-v1-tracegate"}
-VARIANTS = {**AGENTS, "v2_tracegate": "incident-triage-v2-tracegate"}
+VARIANTS = {
+    **AGENTS,
+    "v2_tracegate": "incident-triage-v2-tracegate",
+    "v3_tracegate": "incident-triage-v3-tracegate",
+}
+POLICIES = {"v2_tracegate": V2Policy, "v3_tracegate": V3Policy}
 ROLES = {
     "release": "Test whether the changed release caused the incident. Prioritize matched revision cohorts.",
     "runtime": "Investigate external dependencies and capacity. Prioritize abnormal metrics.",
@@ -67,11 +73,11 @@ class Agent:
     ):
         self.incident = incident
         self.variant = variant
-        self.adaptive = variant in ("v1_tracegate", "v2_tracegate")
+        self.adaptive = variant == "v1_tracegate" or variant in POLICIES
         self.backend = backend
         self.rates = rates
         self.tools = Tools(incident)
-        self.policy = V2Policy() if variant == "v2_tracegate" else None
+        self.policy = POLICIES[variant]() if variant in POLICIES else None
         self.conversation_id = conversation_id
         self.history = []
         self.signals = {}
