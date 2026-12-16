@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TraceGate — Sentry Agent Tracing A/B Waterfall Explorer</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">TG</div>
+      <div>
+        <h1 class="brand-title">
+          TraceGate
+          <span class="bonus-tag">Sentry Agent Tracing Challenge</span>
+        </h1>
+        <p class="brand-sub">Incident triage · <code>v0-naive</code> vs <code>v1-tracegate</code> · 24 incidents per release</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="data-source-pill" class="pill fixture">
+        <span class="pill-dot"></span>
+        <span id="data-source-label">Loading benchmark...</span>
+      </span>
+      <span id="sentry-status-pill" class="pill">
+        <span class="pill-dot"></span>
+        <span id="sentry-status-label">Static Demo Mode</span>
+      </span>
+      <button id="btn-judge-guide" class="btn" type="button">Judge Quick Guide</button>
+      <a id="run-locally" class="btn btn-primary" href="https://github.com/LianWeiSQ/tracegate-sentry#run-locally">Run locally</a>
+      <button id="btn-run-live" class="btn btn-primary" type="button" hidden>Run Live Incident</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Executive A/B Scorecard -->
+    <section aria-label="Executive A/B Scorecard" class="scorecard-grid" id="scorecard-grid">
+      <!-- Populated dynamically from benchmark JSON -->
+    </section>
+
+    <!-- Honest Engineering Trade-offs -->
+    <section class="tradeoffs-banner" aria-label="Honest Engineering Trade-offs">
+      <div class="tradeoffs-title">
+        <span>Honest Engineering Trade-Offs (No Cherry-Picking)</span>
+      </div>
+      <ul class="tradeoffs-list" id="tradeoffs-list"></ul>
+    </section>
+
+    <!-- 3 Trace-Visible Pathologies Filter Strip -->
+    <section class="pathology-strip" id="pathology-strip" aria-label="Trace-Visible Pathologies">
+      <!-- Populated dynamically -->
+    </section>
+
+    <!-- Main Interactive Workspace -->
+    <section class="workspace">
+      <!-- Left: 24-Conversation Explorer -->
+      <aside class="panel">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Incident Conversations</h2>
+            <span class="panel-sub" id="conv-count-label">24 multi-turn threads</span>
+          </div>
+          <button id="btn-reset-filters" class="chip" type="button">Show All</button>
+        </div>
+        <div class="sidebar-controls">
+          <input id="search-input" class="search-input" type="search" placeholder="Filter by INC ID, service, or title..." aria-label="Search conversations" />
+          <div class="filter-row" id="sev-filter-row">
+            <button class="chip active" data-sev="ALL" type="button">All Severities</button>
+            <button class="chip" data-sev="SEV1" type="button">SEV1</button>
+            <button class="chip" data-sev="SEV2" type="button">SEV2</button>
+            <button class="chip" data-sev="SEV3" type="button">SEV3</button>
+          </div>
+        </div>
+        <div class="conv-list" id="conv-list" role="listbox" aria-label="Incident Conversations"></div>
+      </aside>
+
+      <!-- Right: Multi-Turn Curve + Span Waterfall Diff + Inspector -->
+      <div class="detail-col">
+        <!-- Incident Verdict Summary -->
+        <article class="panel">
+          <div class="incident-summary" id="incident-summary"></div>
+        </article>
+
+        <!-- Multi-Turn Conversations Token Curve -->
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Multi-Turn <code>Conversations</code> Input Token Curve</h2>
+              <span class="panel-sub"><code>gen_ai.usage.input_tokens</code> across Turn 1 &rarr; Turn 2 &rarr; Turn 3 (<code>gen_ai.conversation.id</code>)</span>
+            </div>
+            <div class="turn-tabs">
+              <button id="btn-curve-selected" class="chip active" type="button">Selected Incident</button>
+              <button id="btn-curve-avg" class="chip" type="button">24-Incident Average</button>
+            </div>
+          </div>
+          <div class="chart-body">
+            <div class="chart-svg-wrap">
+              <svg id="token-curve-svg" class="chart-svg" viewBox="0 0 560 220" role="img" aria-label="Turn 1 to Turn 3 input token comparison chart"></svg>
+            </div>
+            <div>
+              <table class="turn-metrics-table" id="turn-metrics-table">
+                <thead>
+                  <tr>
+                    <th>Turn</th>
+                    <th>v0 Input Tok</th>
+                    <th>v1 Input Tok</th>
+                    <th>Delta</th>
+                  </tr>
+                </thead>
+                <tbody id="turn-metrics-body"></tbody>
+              </table>
+              <p class="panel-sub" style="margin: 10px 0 0; font-size: 11.5px;">
+                Click any turn row below or above to focus the Sentry GenAI Span Waterfall on that turn.
+              </p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Side-by-Side Sentry-Style GenAI Span Waterfall Diff -->
+        <article class="panel">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">Sentry-Style GenAI Span Waterfall Diff</h2>
+              <span class="panel-sub" id="waterfall-subtitle">Click any span bar to inspect OpenTelemetry <code>gen_ai.*</code> attributes &amp; redacted payload</span>
+            </div>
+            <div class="turn-tabs">
+              <button class="turn-btn active" data-turn="1" type="button">Turn 1</button>
+              <button class="turn-btn" data-turn="2" type="button">Turn 2</button>
+              <button class="turn-btn" data-turn="3" type="button">Turn 3</button>
+              <button id="btn-scale-toggle" class="chip active" type="button" title="Toggle shared vs independent timeline scale">Shared Axis</button>
+            </div>
+          </div>
+
+          <div class="prompt-strip" id="turn-prompt-strip"></div>
+
+          <div class="waterfall-legend">
+            <span class="legend-item"><span class="swatch agent"></span><code>gen_ai.invoke_agent</code></span>
+            <span class="legend-item"><span class="swatch chat"></span><code>gen_ai.chat</code></span>
+            <span class="legend-item"><span class="swatch redundant"></span>Redundant Fan-Out / Retry Chat</span>
+            <span class="legend-item"><span class="swatch tool"></span><code>gen_ai.execute_tool</code></span>
+            <span class="legend-item"><span class="swatch error"></span>Broken Tool Call (<code>error.type</code>)</span>
+            <span class="legend-item"><span class="swatch compacted"></span>Compacted (<code>artifact://&lt;sha256&gt;</code>)</span>
+          </div>
+
+          <div class="waterfall-grid">
+            <div class="waterfall-pane">
+              <div class="waterfall-pane-head">
+                <span class="variant-pill v0">incident-triage-v0-naive</span>
+                <span class="mono panel-sub" id="v0-turn-meta"></span>
+              </div>
+              <div class="span-list" id="v0-span-list"></div>
+            </div>
+            <div class="waterfall-pane">
+              <div class="waterfall-pane-head">
+                <span class="variant-pill v1">incident-triage-v1-tracegate</span>
+                <span class="mono panel-sub" id="v1-turn-meta"></span>
+              </div>
+              <div class="span-list" id="v1-span-list"></div>
+            </div>
+          </div>
+
+          <!-- Span Attribute Inspector -->
+          <div class="inspector" id="span-inspector">
+            <div class="panel-header" style="padding: 0 0 10px; background: transparent;">
+              <div>
+                <h3 class="panel-title" id="inspector-title">Span Attribute Inspector</h3>
+                <span class="panel-sub mono" id="inspector-meta">Select any span bar above</span>
+              </div>
+              <span class="pill" id="inspector-status-pill">status: ok</span>
+            </div>
+            <div class="inspector-grid">
+              <div>
+                <table class="attr-table"><tbody id="inspector-attrs"></tbody></table>
+              </div>
+              <div>
+                <div class="panel-sub" style="margin-bottom: 6px; font-weight: 600;">Redacted Tool / Prompt Payload &amp; Artifact Digest</div>
+                <pre class="payload-box" id="inspector-payload"></pre>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <footer class="footer">
+      TraceGate &bull; Open-Source Multi-Turn SRE Incident Triage Benchmark for the Sentry Agent Tracing Challenge &bull; 100% Static-Compatible &amp; Local Live-Runner Ready
+    </footer>
+  </main>
+
+  <!-- Live Incident Runner Modal -->
+  <div id="live-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="live-modal-title">
+    <div class="modal">
+      <div class="panel-header">
+        <h3 class="panel-title" id="live-modal-title">Run Live Incident Trace (<code>POST /api/run-incident</code>)</h3>
+        <button id="btn-close-live" class="chip" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <p class="panel-sub" style="margin: 0;">
+          When served locally via <code>python3 web/server.py</code> with <code>tracegate</code> installed, this executes a live <code>v0-naive</code> vs <code>v1-tracegate</code> comparison and emits real OpenTelemetry GenAI spans to Sentry if <code>SENTRY_DSN</code> is configured.
+        </p>
+        <div class="form-field">
+          <label for="live-scenario-select">Incident Scenario</label>
+          <select id="live-scenario-select"></select>
+        </div>
+        <div class="form-field">
+          <label for="live-custom-prompt">Optional Custom On-Call Alert Override</label>
+          <textarea id="live-custom-prompt" rows="3" placeholder="Leave blank to use the selected benchmark incident, or enter a custom alert (synthetic/no PII)..."></textarea>
+        </div>
+        <div id="live-result-box" class="notice-box">Ready. Click "Execute Live A/B Trace" to run.</div>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button id="btn-cancel-live" class="btn" type="button">Cancel</button>
+          <button id="btn-submit-live" class="btn btn-primary" type="button">Execute Live A/B Trace</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Judge Quick Guide Modal -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-modal-title">
+    <div class="modal">
+      <div class="panel-header">
+        <h3 class="panel-title" id="guide-modal-title">60-Second Sentry Judge Walkthrough</h3>
+        <button id="btn-close-guide" class="chip" type="button">Close</button>
+      </div>
+      <div class="modal-body" style="font-size: 13px; color: var(--text-muted);">
+        <ol style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px;">
+          <li>Compare token usage, cost per correct diagnosis, P95 latency, failed tool calls and accuracy across 24 incidents per release. Each release has 72 turns.</li>
+          <li>Filter incidents with <em>Blind 3-Route Parallel Fan-Out</em>, <em>Schema-Mismatch Retries</em> or <em>Growing Conversation History</em>.</li>
+          <li>Select <code>INC-023</code> and compare input tokens over three turns. Did the smaller input also make turn three faster?</li>
+          <li><strong style="color: var(--text);">Click Span Bars in the Side-by-Side Waterfall:</strong> Inspect amber redundant parallel <code>gen_ai.chat</code> calls, crimson <code>gen_ai.execute_tool</code> schema errors, and green <code>artifact://&lt;sha256&gt;</code> compacted outputs with PII redaction verified.</li>
+          <li><strong style="color: var(--text);">Run Locally with Your Own Sentry DSN:</strong> Start <code>python3 web/server.py</code> with <code>SENTRY_DSN</code> set and click <em>Run Live Incident</em> to stream real spans into Sentry's <code>Explore &rarr; Agents</code> view.</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
