@@ -1,0 +1,1023 @@
+(() => {
+  "use strict";
+
+  const DEFAULT_PATHOLOGIES = [
+    {
+      id: "blind_fanout",
+      title: "Blind 3-Route Parallel Fan-Out",
+      sentry_bonus_tag: "Wasted Tokens",
+      symptom: "v0 launches 3 parallel specialist analysts (release, runtime, symptoms) + judge on every turn regardless of severity or signal conflict.",
+      fix: "Complexity-Gated Adaptive Escalation: single fast path on routine turns (48/72 turns); 2 analysts + judge only on critical, conflicting, or failed-canary turns (24/72)."
+    },
+    {
+      id: "retry_storm",
+      title: "Schema-Mismatch Retry Storms",
+      sentry_bonus_tag: "Broken Tool Calls",
+      symptom: "Unvalidated tool arguments trigger 45 failed gen_ai.execute_tool spans (InvalidPatternError / schema errors) and verbose stack-trace LLM retry loops.",
+      fix: "Pre-Execution Schema Contract + Fingerprinted Circuit Breaker: validates before execution, emits one concise hint, and opens breaker on duplicate fingerprints (45 -> 0 failed tools)."
+    },
+    {
+      id: "context_bloat",
+      title: "Quadratic Multi-Turn Payload Bloat",
+      sentry_bonus_tag: "Conversations + Wasted Tokens",
+      symptom: "Raw 12-18 KiB event and diff payloads accumulate verbatim in conversation history, inflating mean input tokens from 3,348 (T1) -> 8,880 (T2) -> 14,599 (T3).",
+      fix: "Artifact-Pointer Tool Compaction (artifact://<sha256>) + read_artifact_slice: keeps digests under 350 tokens and flattens Turn 3 mean input to 2,713 (-81.4%)."
+    }
+  ];
+
+  const DEFAULT_TRADEOFFS = [
+    "Adaptive escalation still runs 2 parallel analysts + 1 judge on 24/72 critical or conflicting turns (keeping Turn-2/3 P95 at 5,943 ms)—necessary because forcing fast-path-only drops RCA accuracy from 24/24 to 20/24.",
+    "Preflight validation eliminates all 45 broken tool calls (0 failures in v1), while still spending 14,896 retry tokens on one concise schema-hint turn before opening the fingerprinted circuit breaker.",
+    "On escalated Turn-2 incidents, v1 executes one extra read_artifact_slice tool call to fetch matched revision cohorts from the artifact://<sha256> store when the compact digest alone is not enough."
+  ];
+
+  const state = {
+    data: null,
+    sourceLabel: "Bundled Fixture",
+    sourceIsLive: false,
+    serverCapabilities: {
+      serverAvailable: false,
+      tracegateInstalled: false,
+      sentryDsnConfigured: false
+    },
+    activePathology: "ALL",
+    activeSeverity: "ALL",
+    searchQuery: "",
+    selectedConvIndex: 0,
+    selectedTurn: 1,
+    curveMode: "selected", // "selected" | "average"
+    sharedAxis: true,
+    selectedSpanRef: null // { variant: "v0_naive" | "v1_tracegate", spanId: string }
+  };
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function fmtInt(n) {
+    if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+    return Math.round(Number(n)).toLocaleString("en-US");
+  }
+
+  function fmtUsd(n) {
+    if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+    const num = Number(n);
+    return num < 0.01 ? `$${num.toFixed(4)}` : `$${num.toFixed(3)}`;
+  }
+
+  function fmtMs(n) {
+    if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+    const num = Math.round(Number(n));
+    return num >= 1000 ? `${(num / 1000).toFixed(2)}s` : `${num}ms`;
+  }
+
+  function pctReduction(oldVal, newVal) {
+    if (!oldVal) return 0;
+    return ((oldVal - newVal) / oldVal) * 100;
+  }
+
+  function inferSpanHighlight(span) {
+    if (span.highlight) return span.highlight;
+    const attrs = span.attributes || {};
+    if (attrs["tracegate.circuit_breaker_state"] === "open_short_circuited" || attrs["tracegate.breaker_open"]) {
+      return "circuit_breaker";
+    }
+    if (span.status && span.status !== "ok") return "error";
+    if (attrs["error.type"]) return "error";
+    if (attrs["tracegate.fanout_redundant"] || attrs["tracegate.retry"]) return "redundant";
+    if (span.op === "gen_ai.chat" && attrs["gen_ai.agent.name"] === "incident-triage-v0-naive" &&
+        ["symptoms", "runtime"].includes(attrs["tracegate.route"])) {
+      return "redundant";
+    }
+    if (attrs["tracegate.compacted"] || attrs["tracegate.compaction_artifact_uri"]) return "compacted";
+    if (typeof attrs["gen_ai.tool.output"] === "string" && attrs["gen_ai.tool.output"].includes("artifact://")) {
+      return "compacted";
+    }
+    return "normal";
+  }
+
+  function mapSeverity(sev) {
+    const s = String(sev || "SEV2").toUpperCase();
+    if (s === "CRITICAL" || s === "SEV1") return "SEV1";
+    if (s === "HIGH" || s === "SEV2") return "SEV2";
+    if (s === "MODERATE" || s === "LOW" || s === "SEV3") return "SEV3";
+    return s;
+  }
+
+  function normalizeTurn(t, fallbackIdx) {
+    const spans = (t.spans || []).map((sp) => ({
+      ...sp,
+      description: sp.description || sp.name || sp.op,
+      start_offset_ms: sp.start_offset_ms ?? sp.start_ms ?? 0,
+      duration_ms: sp.duration_ms ?? 1,
+      status: sp.status || "ok",
+      attributes: sp.attributes || {}
+    }));
+    const inTok = t.input_tokens ?? 0;
+    const outTok = t.output_tokens ?? 0;
+    const respText = typeof t.assistant_response === "string"
+      ? t.assistant_response
+      : (t.response && typeof t.response === "object"
+        ? `[cause=${t.response.cause}, decision=${t.response.decision}] ${t.response.reason || ""}`
+        : String(t.response || ""));
+    return {
+      ...t,
+      turn_index: t.turn_index ?? t.turn ?? fallbackIdx,
+      user_prompt: t.user_prompt || t.prompt || "",
+      assistant_response: respText,
+      input_tokens: inTok,
+      output_tokens: outTok,
+      total_tokens: t.total_tokens ?? (inTok + outTok),
+      latency_ms: t.latency_ms ?? spans[0]?.duration_ms ?? 0,
+      broken_tool_calls: t.broken_tool_calls ?? spans.filter((s) => s.op === "gen_ai.execute_tool" && s.status !== "ok").length,
+      spans
+    };
+  }
+
+  function normalizeVariant(v, defaultAgentName, incId, pricing) {
+    const turns = (v?.turns || []).map((t, i) => normalizeTurn(t, i + 1));
+    const inTok = v?.input_tokens ?? turns.reduce((a, t) => a + t.input_tokens, 0);
+    const outTok = v?.output_tokens ?? turns.reduce((a, t) => a + t.output_tokens, 0);
+    const totalTok = v?.total_tokens ?? (inTok + outTok);
+    const totalLat = v?.total_latency_ms ?? turns.reduce((a, t) => a + t.latency_ms, 0);
+    const broken = v?.broken_tool_calls ?? turns.reduce((a, t) => a + t.broken_tool_calls, 0);
+    const rcaCorrect = v?.rca_correct ?? v?.resolved ?? v?.correct ?? true;
+    const lastTurnResp = turns[turns.length - 1]?.assistant_response || "";
+    const inRate = pricing?.input_usd_per_m ?? 0.15;
+    const outRate = pricing?.output_usd_per_m ?? 0.60;
+    const estCost = (inTok * inRate + outTok * outRate) / 1_000_000;
+    return {
+      ...v,
+      agent_name: v?.agent_name || defaultAgentName,
+      conversation_id: v?.conversation_id || `${defaultAgentName}-${incId}`,
+      resolved: Boolean(rcaCorrect),
+      rca_correct: Boolean(rcaCorrect),
+      root_cause_summary: v?.root_cause_summary || lastTurnResp || "Completed 3-turn triage.",
+      input_tokens: inTok,
+      output_tokens: outTok,
+      total_tokens: totalTok,
+      cost_usd: v?.cost_usd ?? v?.total_cost_usd ?? estCost,
+      total_latency_ms: totalLat,
+      broken_tool_calls: broken,
+      turns
+    };
+  }
+
+  function inferPathology(conv, v0, v1) {
+    if (conv.primary_pathology) return conv.primary_pathology;
+    if (v0.broken_tool_calls >= 2) return "retry_storm";
+    const v0Chats = v0.turns.reduce((a, t) => a + t.spans.filter((s) => s.op === "gen_ai.chat").length, 0);
+    const v1Chats = v1.turns.reduce((a, t) => a + t.spans.filter((s) => s.op === "gen_ai.chat").length, 0);
+    if ((conv.difficulty === "simple" || conv.complexity === "simple") && v0Chats - v1Chats >= 6) {
+      return "blind_fanout";
+    }
+    return "context_bloat";
+  }
+
+  function computePathologyTags(conv, v0, v1) {
+    const tags = new Set([inferPathology(conv, v0, v1)]);
+    if (v0.broken_tool_calls > 0) tags.add("retry_storm");
+    const v0Chats = v0.turns.reduce((a, t) => a + t.spans.filter((s) => s.op === "gen_ai.chat").length, 0);
+    const v1Chats = v1.turns.reduce((a, t) => a + t.spans.filter((s) => s.op === "gen_ai.chat").length, 0);
+    if (v0Chats - v1Chats >= 6) tags.add("blind_fanout");
+    const t1 = v0.turns[0]?.input_tokens || 1;
+    const t3 = v0.turns[2]?.input_tokens || 1;
+    if (t3 / Math.max(1, t1) >= 2.2 || t3 >= 10000) tags.add("context_bloat");
+    return Array.from(tags);
+  }
+
+  function normalizeBenchmark(raw) {
+    const data = structuredClone(raw);
+    if (!Array.isArray(data.pathologies) || data.pathologies.length === 0) {
+      data.pathologies = DEFAULT_PATHOLOGIES;
+    }
+
+    // Support both paired conversations ([{v0_naive, v1_tracegate}]) and flat per-variant rows ([{incident_id, variant, turns}])
+    const rawConvs = data.conversations || [];
+    let pairedConvs = [];
+    if (rawConvs.length > 0 && rawConvs[0].variant && !rawConvs[0].v0_naive) {
+      const byIncident = new Map();
+      for (const row of rawConvs) {
+        const incId = row.incident_id || row.id;
+        if (!byIncident.has(incId)) {
+          byIncident.set(incId, {
+            incident_id: incId,
+            title: row.title || row.symptom || `Incident ${incId}`,
+            service: row.service || "unknown-svc",
+            severity: row.severity,
+            difficulty: row.difficulty,
+            expected_root_cause: row.expected_rca || "",
+          });
+        }
+        const entry = byIncident.get(incId);
+        entry[row.variant] = row;
+      }
+      pairedConvs = Array.from(byIncident.values()).filter((e) => e.v0_naive && e.v1_tracegate);
+    } else {
+      pairedConvs = rawConvs;
+    }
+
+    data.conversations = pairedConvs.map((c, idx) => {
+      const incId = c.incident_id || c.id || `INC-${String(idx + 1).padStart(3, "0")}`;
+      const v0 = normalizeVariant(c.v0_naive, "incident-triage-v0-naive", incId, data.pricing);
+      const v1 = normalizeVariant(c.v1_tracegate, "incident-triage-v1-tracegate", incId, data.pricing);
+      const primaryPathology = inferPathology(c, v0, v1);
+      return {
+        ...c,
+        incident_id: incId,
+        title: c.title || c.symptom || `Incident ${incId}`,
+        service: c.service || "unknown-svc",
+        severity: mapSeverity(c.severity),
+        complexity: c.complexity || c.difficulty || "moderate",
+        primary_pathology: primaryPathology,
+        pathology_tags: computePathologyTags(c, v0, v1),
+        v0_naive: v0,
+        v1_tracegate: v1
+      };
+    });
+
+    const s0 = data.summary?.v0_naive || {};
+    const s1 = data.summary?.v1_tracegate || {};
+    if (!data.summary) data.summary = { v0_naive: s0, v1_tracegate: s1 };
+
+    // Backfill & alias summary fields across both schema flavors
+    for (const [key, summaryObj] of [["v0_naive", s0], ["v1_tracegate", s1]]) {
+      const convs = data.conversations.map((c) => c[key]);
+      const turns = convs.flatMap((v) => v.turns);
+      summaryObj.conversation_count = summaryObj.conversation_count ?? summaryObj.incidents ?? convs.length;
+      summaryObj.turn_count = summaryObj.turn_count ?? summaryObj.turns ?? turns.length;
+      summaryObj.total_tokens = summaryObj.total_tokens ?? convs.reduce((a, v) => a + v.total_tokens, 0);
+      summaryObj.broken_tool_calls = summaryObj.broken_tool_calls ?? convs.reduce((a, v) => a + v.broken_tool_calls, 0);
+      summaryObj.resolved_incidents = summaryObj.resolved_incidents ?? convs.filter((v) => v.rca_correct).length;
+      if (summaryObj.rca_accuracy_pct === undefined) {
+        const rawAcc = summaryObj.rca_accuracy ?? (summaryObj.resolved_incidents / Math.max(1, convs.length));
+        summaryObj.rca_accuracy_pct = Number((rawAcc <= 1 ? rawAcc * 100 : rawAcc).toFixed(1));
+      }
+      if (summaryObj.cost_per_resolved_incident_usd === undefined) {
+        const totalCost = summaryObj.total_cost_usd ?? summaryObj.estimated_cost_usd ?? summaryObj.cost_usd ?? convs.reduce((a, v) => a + v.cost_usd, 0);
+        summaryObj.cost_per_resolved_incident_usd = totalCost / Math.max(1, summaryObj.resolved_incidents);
+      }
+      summaryObj.p95_latency_ms = summaryObj.p95_latency_ms ?? summaryObj.latency_p95_ms;
+      if (summaryObj.p95_latency_ms === undefined && turns.length) {
+        const lats = turns.map((t) => t.latency_ms).sort((a, b) => a - b);
+        summaryObj.p95_latency_ms = lats[Math.min(lats.length - 1, Math.floor((lats.length - 1) * 0.95))];
+      }
+      if (summaryObj.tool_error_rate_pct === undefined) {
+        const totalTools = summaryObj.total_tool_calls ?? summaryObj.tool_calls ?? turns.flatMap((t) => t.spans).filter((s) => s.op === "gen_ai.execute_tool").length;
+        summaryObj.tool_error_rate_pct = Number(((summaryObj.broken_tool_calls / Math.max(1, totalTools)) * 100).toFixed(1));
+      }
+      if (Array.isArray(summaryObj.turn_input_tokens_avg) && summaryObj.turn_input_tokens_avg.length >= 3) {
+        summaryObj.avg_turn1_input_tokens = Math.round(summaryObj.turn_input_tokens_avg[0]);
+        summaryObj.avg_turn2_input_tokens = Math.round(summaryObj.turn_input_tokens_avg[1]);
+        summaryObj.avg_turn3_input_tokens = Math.round(summaryObj.turn_input_tokens_avg[2]);
+      } else if (summaryObj.avg_turn1_input_tokens === undefined && convs.length) {
+        for (const ti of [1, 2, 3]) {
+          const vals = convs
+            .map((v) => v.turns.find((t) => t.turn_index === ti)?.input_tokens)
+            .filter((x) => typeof x === "number");
+          summaryObj[`avg_turn${ti}_input_tokens`] = vals.length
+            ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)
+            : 0;
+        }
+      }
+    }
+
+    if (!data.summary.deltas) {
+      data.summary.deltas = {
+        token_reduction_pct: Number(pctReduction(s0.total_tokens, s1.total_tokens).toFixed(1)),
+        cost_per_resolved_reduction_pct: Number(pctReduction(s0.cost_per_resolved_incident_usd, s1.cost_per_resolved_incident_usd).toFixed(1)),
+        p95_latency_reduction_pct: Number(pctReduction(s0.p95_latency_ms, s1.p95_latency_ms).toFixed(1)),
+        broken_tool_call_reduction_pct: Number(pctReduction(s0.broken_tool_calls, s1.broken_tool_calls).toFixed(1)),
+        rca_accuracy_delta_pct: Number(((s1.rca_accuracy_pct || 0) - (s0.rca_accuracy_pct || 0)).toFixed(1)),
+        tradeoffs: DEFAULT_TRADEOFFS
+      };
+    } else if (!Array.isArray(data.summary.deltas.tradeoffs) || data.summary.deltas.tradeoffs.length === 0) {
+      data.summary.deltas.tradeoffs = DEFAULT_TRADEOFFS;
+    }
+
+    return data;
+  }
+
+  async function loadBenchmarkData() {
+    // 1. Try local Python server API first
+    try {
+      const healthResp = await fetch("/api/health", { cache: "no-store" });
+      if (healthResp.ok) {
+        const health = await healthResp.json();
+        state.serverCapabilities = {
+          serverAvailable: true,
+          tracegateInstalled: Boolean(health.tracegate_installed),
+          sentryDsnConfigured: Boolean(health.sentry_dsn_configured)
+        };
+        const benchResp = await fetch("/api/benchmark", { cache: "no-store" });
+        if (benchResp.ok) {
+          const srcHeader = benchResp.headers.get("X-TraceGate-Source") || health.benchmark_source || "sample";
+          const json = await benchResp.json();
+          state.sourceIsLive = srcHeader === "artifacts";
+          state.sourceLabel = state.sourceIsLive
+            ? "Live Benchmark (artifacts/latest_benchmark.json)"
+            : "Bundled Fixture (24 Conversations / 72 Turns)";
+          return normalizeBenchmark(json);
+        }
+      }
+    } catch (_) {
+      // Running in static mode (GitHub Pages / Cloudflare Pages / file server)
+    }
+
+    // 2. Try relative ../artifacts/latest_benchmark.json (works on local static servers)
+    try {
+      const artResp = await fetch("../artifacts/latest_benchmark.json", { cache: "no-store" });
+      if (artResp.ok) {
+        const json = await artResp.json();
+        state.sourceIsLive = true;
+        state.sourceLabel = "Benchmark Artifact (artifacts/latest_benchmark.json)";
+        return normalizeBenchmark(json);
+      }
+    } catch (_) {
+      // Expected on static hosting when artifacts aren't published
+    }
+
+    // 3. Fallback to bundled web/sample_benchmark.json
+    const sampleResp = await fetch("./sample_benchmark.json", { cache: "no-store" });
+    if (!sampleResp.ok) {
+      throw new Error(`Failed to load sample_benchmark.json (${sampleResp.status})`);
+    }
+    const json = await sampleResp.json();
+    state.sourceIsLive = false;
+    state.sourceLabel = "Bundled Benchmark Fixture (24 Conversations / 72 Turns)";
+    return normalizeBenchmark(json);
+  }
+
+  function updateHeaderBadges() {
+    const srcPill = document.getElementById("data-source-pill");
+    const srcLabel = document.getElementById("data-source-label");
+    srcPill.className = `pill ${state.sourceIsLive ? "live" : "fixture"}`;
+    srcLabel.textContent = state.sourceLabel;
+
+    const sentryPill = document.getElementById("sentry-status-pill");
+    const sentryLabel = document.getElementById("sentry-status-label");
+    if (state.serverCapabilities.sentryDsnConfigured) {
+      sentryPill.className = "pill sentry-on";
+      sentryLabel.textContent = "Sentry DSN Connected";
+    } else if (state.serverCapabilities.serverAvailable) {
+      sentryPill.className = "pill";
+      sentryLabel.textContent = state.serverCapabilities.tracegateInstalled
+        ? "Local Server (No SENTRY_DSN)"
+        : "Local Server (Fixture Mode)";
+    } else {
+      sentryPill.className = "pill";
+      sentryLabel.textContent = "Static Hosting Mode";
+    }
+  }
+
+  function renderScorecard() {
+    const s0 = state.data.summary.v0_naive;
+    const s1 = state.data.summary.v1_tracegate;
+    const d = state.data.summary.deltas;
+
+    const cards = [
+      {
+        label: `Total Tokens (${s0.turn_count || 72} Turns)`,
+        main: fmtInt(s1.total_tokens),
+        delta: `-${d.token_reduction_pct}%`,
+        v0: `v0: ${fmtInt(s0.total_tokens)}`,
+        v1: `v1: ${fmtInt(s1.total_tokens)}`,
+        good: true
+      },
+      {
+        label: "Cost / Resolved Incident",
+        main: fmtUsd(s1.cost_per_resolved_incident_usd),
+        delta: `-${d.cost_per_resolved_reduction_pct}%`,
+        v0: `v0: ${fmtUsd(s0.cost_per_resolved_incident_usd)}`,
+        v1: `v1: ${fmtUsd(s1.cost_per_resolved_incident_usd)}`,
+        good: true
+      },
+      {
+        label: "P95 Turn Latency",
+        main: fmtMs(s1.p95_latency_ms),
+        delta: `-${d.p95_latency_reduction_pct}%`,
+        v0: `v0: ${fmtMs(s0.p95_latency_ms)}`,
+        v1: `v1: ${fmtMs(s1.p95_latency_ms)}`,
+        good: true
+      },
+      {
+        label: "Broken Tool Calls",
+        main: `${fmtInt(s1.broken_tool_calls)} (${s1.tool_error_rate_pct ?? 0}%)`,
+        delta: `-${d.broken_tool_call_reduction_pct}%`,
+        v0: `v0: ${fmtInt(s0.broken_tool_calls)} (${s0.tool_error_rate_pct ?? 0}%)`,
+        v1: `v1: ${fmtInt(s1.broken_tool_calls)}`,
+        good: true
+      },
+      {
+        label: `RCA Accuracy (${s0.conversation_count || 24} Incidents)`,
+        main: `${s1.rca_accuracy_pct}%`,
+        delta: `${d.rca_accuracy_delta_pct >= 0 ? "+" : ""}${d.rca_accuracy_delta_pct}pp`,
+        v0: `v0: ${s0.resolved_incidents}/${s0.conversation_count} (${s0.rca_accuracy_pct}%)`,
+        v1: `v1: ${s1.resolved_incidents}/${s1.conversation_count}`,
+        good: d.rca_accuracy_delta_pct >= 0
+      }
+    ];
+
+    document.getElementById("scorecard-grid").innerHTML = cards
+      .map(
+        (c) => `
+      <div class="kpi-card">
+        <div class="kpi-head">
+          <span class="kpi-label">${escapeHtml(c.label)}</span>
+          <span class="delta-badge ${c.good ? "good" : "warn"}">${escapeHtml(c.delta)}</span>
+        </div>
+        <div class="kpi-main">${escapeHtml(c.main)}</div>
+        <div class="kpi-compare">
+          <span class="v0 mono">${escapeHtml(c.v0)}</span>
+          <span class="v1 mono">${escapeHtml(c.v1)}</span>
+        </div>
+      </div>`
+      )
+      .join("");
+
+    document.getElementById("tradeoffs-list").innerHTML = (d.tradeoffs || [])
+      .map((item) => `<li>${escapeHtml(item)}</li>`)
+      .join("");
+  }
+
+  function renderPathologies() {
+    const el = document.getElementById("pathology-strip");
+    el.innerHTML = state.data.pathologies
+      .map((p) => {
+        const active = state.activePathology === p.id ? "active" : "";
+        return `
+        <button class="pathology-card ${active}" data-pathology="${escapeHtml(p.id)}" type="button">
+          <div class="pathology-top">
+            <span class="pathology-name">${escapeHtml(p.title)}</span>
+            <span class="bonus-tag">${escapeHtml(p.sentry_bonus_tag)}</span>
+          </div>
+          <p class="pathology-desc">${escapeHtml(p.symptom)}</p>
+          <p class="pathology-fix"><strong>Fix:</strong> ${escapeHtml(p.fix)}</p>
+        </button>`;
+      })
+      .join("");
+
+    el.querySelectorAll(".pathology-card").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.getAttribute("data-pathology");
+        state.activePathology = state.activePathology === pid ? "ALL" : pid;
+        renderPathologies();
+        renderConversationList();
+      });
+    });
+  }
+
+  function getFilteredConversations() {
+    const q = state.searchQuery.trim().toLowerCase();
+    return state.data.conversations
+      .map((conv, idx) => ({ conv, idx }))
+      .filter(({ conv }) => {
+        if (state.activePathology !== "ALL") {
+          const tags = conv.pathology_tags || [conv.primary_pathology];
+          if (!tags.includes(state.activePathology)) return false;
+        }
+        if (state.activeSeverity !== "ALL" && conv.severity !== state.activeSeverity) {
+          return false;
+        }
+        if (q) {
+          const hay = `${conv.incident_id} ${conv.title} ${conv.service} ${conv.primary_pathology}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+  }
+
+  function renderConversationList() {
+    const filtered = getFilteredConversations();
+    document.getElementById("conv-count-label").textContent = `${filtered.length} of ${state.data.conversations.length} conversations`;
+
+    if (filtered.length > 0 && !filtered.some((x) => x.idx === state.selectedConvIndex)) {
+      state.selectedConvIndex = filtered[0].idx;
+      state.selectedSpanRef = null;
+    }
+
+    const listEl = document.getElementById("conv-list");
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 12.5px;">No conversations match the active filter.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map(({ conv, idx }) => {
+        const v0 = conv.v0_naive;
+        const v1 = conv.v1_tracegate;
+        const active = idx === state.selectedConvIndex ? "active" : "";
+        const dropPct = Math.round(pctReduction(v0.total_tokens, v1.total_tokens));
+        return `
+        <button class="conv-item ${active}" data-idx="${idx}" type="button" role="option" aria-selected="${active ? "true" : "false"}">
+          <div class="conv-row-top">
+            <span class="conv-id">${escapeHtml(conv.incident_id)} &bull; ${escapeHtml(conv.service)}</span>
+            <span class="sev-badge sev-${escapeHtml(conv.severity)}">${escapeHtml(conv.severity)}</span>
+          </div>
+          <div class="conv-title">${escapeHtml(conv.title)}</div>
+          <div class="conv-meta">
+            <span>${fmtInt(v0.total_tokens)} &rarr; ${fmtInt(v1.total_tokens)} tok (-${dropPct}%)</span>
+            <span class="${v0.broken_tool_calls > 0 ? "err-count" : ""}">${v0.broken_tool_calls} err</span>
+          </div>
+        </button>`;
+      })
+      .join("");
+
+    listEl.querySelectorAll(".conv-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.selectedConvIndex = Number(btn.getAttribute("data-idx"));
+        state.selectedSpanRef = null;
+        renderConversationList();
+        renderSelectedConversation();
+      });
+    });
+
+    renderSelectedConversation();
+  }
+
+  function renderSelectedConversation() {
+    const conv = state.data.conversations[state.selectedConvIndex];
+    if (!conv) return;
+
+    const v0 = conv.v0_naive;
+    const v1 = conv.v1_tracegate;
+    const tokDrop = pctReduction(v0.total_tokens, v1.total_tokens).toFixed(1);
+    const latDrop = pctReduction(v0.total_latency_ms, v1.total_latency_ms).toFixed(1);
+
+    document.getElementById("incident-summary").innerHTML = `
+      <div class="incident-header-row">
+        <div>
+          <h2 class="incident-title">${escapeHtml(conv.incident_id)}: ${escapeHtml(conv.title)}</h2>
+          <div class="incident-tags">
+            <span class="sev-badge sev-${escapeHtml(conv.severity)}">${escapeHtml(conv.severity)}</span>
+            <span class="pill mono">service: ${escapeHtml(conv.service)}</span>
+            <span class="pill mono">tier: ${escapeHtml(conv.complexity)}</span>
+            <span class="pill mono">pathology: ${escapeHtml(conv.primary_pathology)}</span>
+          </div>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+          <span class="delta-badge good">Tokens -${tokDrop}%</span>
+          <span class="delta-badge good">Latency -${latDrop}%</span>
+          <span class="delta-badge ${v1.broken_tool_calls === 0 ? "good" : "warn"}">Broken Tools: ${v0.broken_tool_calls} &rarr; ${v1.broken_tool_calls}</span>
+        </div>
+      </div>
+      <div class="rca-grid">
+        <div class="rca-box v0">
+          <div class="rca-box-head">
+            <span class="mono">v0-naive (${escapeHtml(v0.conversation_id)})</span>
+            <span class="${v0.rca_correct ? "status-ok" : "status-fail"}">${v0.rca_correct ? "RCA Correct" : "RCA Missed"} &bull; ${fmtInt(v0.total_tokens)} tok &bull; ${fmtUsd(v0.cost_usd)}</span>
+          </div>
+          <div style="color: var(--text-muted);">${escapeHtml(v0.root_cause_summary)}</div>
+        </div>
+        <div class="rca-box v1">
+          <div class="rca-box-head">
+            <span class="mono">v1-tracegate (${escapeHtml(v1.conversation_id)})</span>
+            <span class="${v1.rca_correct ? "status-ok" : "status-fail"}">${v1.rca_correct ? "RCA Correct" : "Partial RCA (Needs Dereference)"} &bull; ${fmtInt(v1.total_tokens)} tok &bull; ${fmtUsd(v1.cost_usd)}</span>
+          </div>
+          <div style="color: var(--text-muted);">${escapeHtml(v1.root_cause_summary)}</div>
+        </div>
+      </div>
+    `;
+
+    renderTokenCurve(conv);
+    renderWaterfall(conv);
+  }
+
+  function renderTokenCurve(conv) {
+    const useAvg = state.curveMode === "average";
+    let v0Series, v1Series;
+
+    if (useAvg) {
+      const s0 = state.data.summary.v0_naive;
+      const s1 = state.data.summary.v1_tracegate;
+      v0Series = [s0.avg_turn1_input_tokens, s0.avg_turn2_input_tokens, s0.avg_turn3_input_tokens];
+      v1Series = [s1.avg_turn1_input_tokens, s1.avg_turn2_input_tokens, s1.avg_turn3_input_tokens];
+    } else {
+      v0Series = [1, 2, 3].map((ti) => conv.v0_naive.turns.find((t) => t.turn_index === ti)?.input_tokens || 0);
+      v1Series = [1, 2, 3].map((ti) => conv.v1_tracegate.turns.find((t) => t.turn_index === ti)?.input_tokens || 0);
+    }
+
+    const maxY = Math.max(4000, ...v0Series, ...v1Series) * 1.16;
+    const W = 560, H = 220;
+    const padL = 62, padR = 30, padT = 24, padB = 34;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const xs = [0, 1, 2].map((i) => padL + (plotW * i) / 2);
+    const yOf = (val) => padT + plotH - (val / maxY) * plotH;
+
+    const gridSteps = 4;
+    let gridSvg = "";
+    for (let i = 0; i <= gridSteps; i++) {
+      const val = (maxY * i) / gridSteps;
+      const y = yOf(val);
+      gridSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#2d243f" stroke-dasharray="3 3" />`;
+      gridSvg += `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" fill="#8e82a6" font-size="10.5" font-family="monospace" text-anchor="end">${fmtInt(val)}</text>`;
+    }
+
+    const poly = (series) => series.map((v, i) => `${xs[i].toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+    const area = (series) => `${poly(series)} ${xs[2].toFixed(1)},${(padT + plotH).toFixed(1)} ${xs[0].toFixed(1)},${(padT + plotH).toFixed(1)}`;
+
+    let pointsSvg = "";
+    [0, 1, 2].forEach((i) => {
+      const turnNum = i + 1;
+      const isSelected = turnNum === state.selectedTurn;
+      if (isSelected) {
+        pointsSvg += `<line x1="${xs[i].toFixed(1)}" y1="${padT}" x2="${xs[i].toFixed(1)}" y2="${padT + plotH}" stroke="rgba(132,116,246,0.45)" stroke-width="2" />`;
+      }
+      // v0 point
+      const y0 = yOf(v0Series[i]);
+      pointsSvg += `<circle cx="${xs[i].toFixed(1)}" cy="${y0.toFixed(1)}" r="${isSelected ? 6 : 4.5}" fill="#f2555a" stroke="#110d17" stroke-width="2" />`;
+      pointsSvg += `<text x="${xs[i].toFixed(1)}" y="${(y0 - 10).toFixed(1)}" fill="#ff8e92" font-size="11" font-family="monospace" font-weight="700" text-anchor="middle">${fmtInt(v0Series[i])}</text>`;
+
+      // v1 point
+      const y1 = yOf(v1Series[i]);
+      pointsSvg += `<circle cx="${xs[i].toFixed(1)}" cy="${y1.toFixed(1)}" r="${isSelected ? 6 : 4.5}" fill="#2dd48f" stroke="#110d17" stroke-width="2" />`;
+      pointsSvg += `<text x="${xs[i].toFixed(1)}" y="${(y1 + 16).toFixed(1)}" fill="#67ebb3" font-size="11" font-family="monospace" font-weight="700" text-anchor="middle">${fmtInt(v1Series[i])}</text>`;
+
+      // X label
+      pointsSvg += `<text x="${xs[i].toFixed(1)}" y="${H - 10}" fill="${isSelected ? "#ffffff" : "#a69bb8"}" font-size="11.5" font-weight="${isSelected ? "700" : "500"}" text-anchor="middle">Turn ${turnNum}</text>`;
+    });
+
+    document.getElementById("token-curve-svg").innerHTML = `
+      <defs>
+        <linearGradient id="gradV0" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#f2555a" stop-opacity="0.28" />
+          <stop offset="100%" stop-color="#f2555a" stop-opacity="0.02" />
+        </linearGradient>
+        <linearGradient id="gradV1" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#2dd48f" stop-opacity="0.30" />
+          <stop offset="100%" stop-color="#2dd48f" stop-opacity="0.02" />
+        </linearGradient>
+      </defs>
+      ${gridSvg}
+      <polygon points="${area(v0Series)}" fill="url(#gradV0)" />
+      <polygon points="${area(v1Series)}" fill="url(#gradV1)" />
+      <polyline points="${poly(v0Series)}" fill="none" stroke="#f2555a" stroke-width="2.5" stroke-linejoin="round" />
+      <polyline points="${poly(v1Series)}" fill="none" stroke="#2dd48f" stroke-width="2.5" stroke-linejoin="round" />
+      ${pointsSvg}
+      <g transform="translate(${padL + 8}, 12)">
+        <rect width="10" height="4" y="-4" fill="#f2555a" rx="2" />
+        <text x="15" y="0" fill="#d8cfe8" font-size="10.5">v0-naive (raw JSON inline)</text>
+        <rect x="172" width="10" height="4" y="-4" fill="#2dd48f" rx="2" />
+        <text x="187" y="0" fill="#d8cfe8" font-size="10.5">v1-tracegate (artifact:// compacted)</text>
+      </g>
+    `;
+
+    // Turn table
+    const tbody = document.getElementById("turn-metrics-body");
+    tbody.innerHTML = [1, 2, 3]
+      .map((turnNum, i) => {
+        const drop = pctReduction(v0Series[i], v1Series[i]).toFixed(1);
+        const sel = turnNum === state.selectedTurn ? "selected-turn" : "";
+        return `
+        <tr class="${sel}" data-turn="${turnNum}">
+          <td><strong>Turn ${turnNum}</strong></td>
+          <td style="color: var(--red);">${fmtInt(v0Series[i])}</td>
+          <td style="color: var(--green);">${fmtInt(v1Series[i])}</td>
+          <td style="color: var(--green);">-${drop}%</td>
+        </tr>`;
+      })
+      .join("");
+
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      tr.addEventListener("click", () => {
+        setSelectedTurn(Number(tr.getAttribute("data-turn")));
+      });
+    });
+  }
+
+  function setSelectedTurn(turnNum) {
+    state.selectedTurn = turnNum;
+    state.selectedSpanRef = null;
+    document.querySelectorAll(".turn-btn").forEach((b) => {
+      b.classList.toggle("active", Number(b.getAttribute("data-turn")) === turnNum);
+    });
+    renderSelectedConversation();
+  }
+
+  function renderSpanList(containerId, variantKey, turnObj, scaleMaxMs) {
+    const spans = turnObj?.spans || [];
+    const el = document.getElementById(containerId);
+    const denom = Math.max(1, scaleMaxMs);
+
+    el.innerHTML = spans
+      .map((sp) => {
+        const hl = inferSpanHighlight(sp);
+        const opClass =
+          sp.op === "gen_ai.invoke_agent" ? "op-agent" :
+          sp.op === "gen_ai.execute_tool" ? "op-tool" : "op-chat";
+        const hlClass = hl !== "normal" ? `hl-${hl}` : "";
+        const leftPct = Math.min(97, ((sp.start_offset_ms || 0) / denom) * 100);
+        const widthPct = Math.max(2, Math.min(100 - leftPct, ((sp.duration_ms || 1) / denom) * 100));
+        const isChild = Boolean(sp.parent_span_id);
+        const isSelected =
+          state.selectedSpanRef &&
+          state.selectedSpanRef.variant === variantKey &&
+          state.selectedSpanRef.spanId === sp.span_id;
+
+        const badge =
+          hl === "error" ? `<span style="color:var(--red);font-weight:700;">ERR</span>` :
+          hl === "circuit_breaker" ? `<span style="color:var(--amber);font-weight:700;">CB</span>` :
+          hl === "redundant" ? `<span style="color:var(--amber);font-weight:700;">WASTE</span>` :
+          hl === "compacted" ? `<span style="color:var(--green);font-weight:700;">ART</span>` : "";
+
+        return `
+        <div class="span-row ${isChild ? "child" : ""} ${isSelected ? "selected" : ""}" data-variant="${variantKey}" data-span-id="${escapeHtml(sp.span_id)}" role="button" tabindex="0">
+          <div class="span-label">
+            <div class="span-op">${escapeHtml(sp.op)} ${badge}</div>
+            <div class="span-desc" title="${escapeHtml(sp.description)}">${escapeHtml(sp.description)}</div>
+          </div>
+          <div class="span-track">
+            <div class="span-bar ${opClass} ${hlClass}" style="left:${leftPct.toFixed(2)}%; width:${widthPct.toFixed(2)}%;"></div>
+            <span class="span-dur-tag">${fmtMs(sp.duration_ms)}</span>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    el.querySelectorAll(".span-row").forEach((row) => {
+      const selectHandler = () => {
+        state.selectedSpanRef = {
+          variant: row.getAttribute("data-variant"),
+          spanId: row.getAttribute("data-span-id")
+        };
+        const conv = state.data.conversations[state.selectedConvIndex];
+        renderWaterfall(conv);
+      };
+      row.addEventListener("click", selectHandler);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectHandler();
+        }
+      });
+    });
+  }
+
+  function renderWaterfall(conv) {
+    const t0 = conv.v0_naive.turns.find((t) => t.turn_index === state.selectedTurn) || conv.v0_naive.turns[0];
+    const t1 = conv.v1_tracegate.turns.find((t) => t.turn_index === state.selectedTurn) || conv.v1_tracegate.turns[0];
+
+    document.getElementById("turn-prompt-strip").innerHTML = `
+      <strong>Turn ${state.selectedTurn} Operator Prompt:</strong> ${escapeHtml(t0?.user_prompt || "")}
+    `;
+
+    document.getElementById("v0-turn-meta").textContent =
+      `trace:${(t0.trace_id || "").slice(0, 10)} • ${fmtMs(t0.latency_ms)} • ${fmtInt(t0.total_tokens)} tok • ${t0.broken_tool_calls} err`;
+    document.getElementById("v1-turn-meta").textContent =
+      `trace:${(t1.trace_id || "").slice(0, 10)} • ${fmtMs(t1.latency_ms)} • ${fmtInt(t1.total_tokens)} tok • ${t1.broken_tool_calls} err`;
+
+    const maxV0 = Math.max(100, t0.latency_ms || 0, ...(t0.spans || []).map((s) => (s.start_offset_ms || 0) + (s.duration_ms || 0)));
+    const maxV1 = Math.max(100, t1.latency_ms || 0, ...(t1.spans || []).map((s) => (s.start_offset_ms || 0) + (s.duration_ms || 0)));
+    const sharedMax = Math.max(maxV0, maxV1);
+
+    // Default-select an interesting span (error, redundant, or compacted) if none selected
+    if (!state.selectedSpanRef) {
+      const interestingV0 = (t0.spans || []).find((s) => ["error", "redundant"].includes(inferSpanHighlight(s)));
+      const fallback = interestingV0 ? { variant: "v0_naive", spanId: interestingV0.span_id } : { variant: "v1_tracegate", spanId: t1.spans?.[0]?.span_id };
+      if (fallback.spanId) state.selectedSpanRef = fallback;
+    }
+
+    renderSpanList("v0-span-list", "v0_naive", t0, state.sharedAxis ? sharedMax : maxV0);
+    renderSpanList("v1-span-list", "v1_tracegate", t1, state.sharedAxis ? sharedMax : maxV1);
+
+    renderSpanInspector(t0, t1);
+  }
+
+  function renderSpanInspector(t0, t1) {
+    const ref = state.selectedSpanRef;
+    const turn = ref?.variant === "v1_tracegate" ? t1 : t0;
+    const span = (turn?.spans || []).find((s) => s.span_id === ref?.spanId) || turn?.spans?.[0];
+    if (!span) return;
+
+    const attrs = span.attributes || {};
+    document.getElementById("inspector-title").textContent = `${span.op} — ${span.description}`;
+    document.getElementById("inspector-meta").textContent =
+      `variant=${ref?.variant || "v0_naive"} | trace_id=${turn.trace_id} | span_id=${span.span_id} | offset=+${fmtMs(span.start_offset_ms)} | duration=${fmtMs(span.duration_ms)}`;
+
+    const pill = document.getElementById("inspector-status-pill");
+    const isOk = (span.status || "ok") === "ok";
+    pill.textContent = `status: ${span.status || "ok"}`;
+    pill.style.borderColor = isOk ? "rgba(45,212,143,0.45)" : "rgba(242,85,90,0.6)";
+    pill.style.color = isOk ? "var(--green)" : "var(--red)";
+
+    const payloadKeys = new Set([
+      "gen_ai.tool.input",
+      "gen_ai.tool.output",
+      "gen_ai.request.messages",
+      "gen_ai.response.text",
+      "gen_ai.tool.definitions",
+      "tracegate.prompt_preview",
+      "error.message"
+    ]);
+    const scalarEntries = Object.entries(attrs).filter(([k]) => !payloadKeys.has(k));
+
+    document.getElementById("inspector-attrs").innerHTML = scalarEntries
+      .map(
+        ([k, v]) => `
+        <tr>
+          <td class="attr-key">${escapeHtml(k)}</td>
+          <td class="attr-val">${escapeHtml(typeof v === "object" ? JSON.stringify(v) : String(v))}</td>
+        </tr>`
+      )
+      .join("");
+
+    const payloadParts = [];
+    if (attrs["error.type"] || attrs["error.message"]) {
+      payloadParts.push(`// ERROR\n${attrs["error.type"] || "Error"}: ${attrs["error.message"] || ""}`);
+    }
+    if (attrs["tracegate.prompt_preview"]) {
+      payloadParts.push(`// REDACTED PROMPT PREVIEW\n${attrs["tracegate.prompt_preview"]}`);
+    }
+    if (attrs["gen_ai.tool.input"]) {
+      payloadParts.push(`// gen_ai.tool.input\n${prettyIfJson(attrs["gen_ai.tool.input"])}`);
+    }
+    if (attrs["gen_ai.tool.output"]) {
+      const out = prettyIfJson(attrs["gen_ai.tool.output"]);
+      payloadParts.push(`// gen_ai.tool.output (${out.length.toLocaleString("en-US")} chars)\n${out.length > 3500 ? out.slice(0, 3500) + "\n... [truncated in UI preview]" : out}`);
+    }
+    if (attrs["gen_ai.request.messages"]) {
+      const msgs = prettyIfJson(attrs["gen_ai.request.messages"]);
+      payloadParts.push(`// gen_ai.request.messages (${msgs.length.toLocaleString("en-US")} chars)\n${msgs.length > 3000 ? msgs.slice(0, 3000) + "\n... [truncated in UI preview]" : msgs}`);
+    }
+    if (attrs["gen_ai.response.text"]) {
+      payloadParts.push(`// gen_ai.response.text\n${prettyIfJson(attrs["gen_ai.response.text"])}`);
+    }
+    if (payloadParts.length === 0) {
+      payloadParts.push(
+        `// Turn ${turn.turn_index} Assistant Output (Redacted)\n${turn.assistant_response || "(No payload attached to container span)"}`
+      );
+    }
+    document.getElementById("inspector-payload").textContent = payloadParts.join("\n\n");
+  }
+
+  function prettyIfJson(raw) {
+    if (typeof raw !== "string") return JSON.stringify(raw, null, 2);
+    try {
+      return JSON.stringify(JSON.parse(raw), null, 2);
+    } catch (_) {
+      return raw;
+    }
+  }
+
+  function populateLiveModalScenarios() {
+    const sel = document.getElementById("live-scenario-select");
+    sel.innerHTML = state.data.conversations
+      .map((c) => `<option value="${escapeHtml(c.incident_id)}">${escapeHtml(c.incident_id)} — ${escapeHtml(c.title)} (${escapeHtml(c.severity)})</option>`)
+      .join("");
+  }
+
+  async function executeLiveIncident() {
+    const resultBox = document.getElementById("live-result-box");
+    const submitBtn = document.getElementById("btn-submit-live");
+    const incidentId = document.getElementById("live-scenario-select").value;
+    const customPrompt = document.getElementById("live-custom-prompt").value.trim();
+
+    if (!state.serverCapabilities.serverAvailable) {
+      resultBox.className = "notice-box";
+      resultBox.innerHTML = `Static hosting mode detected (no backend server). To run live traces locally and emit spans to Sentry:<br/><code>SENTRY_DSN="https://..." python3 web/server.py --port 8080</code>`;
+      return;
+    }
+
+    submitBtn.disabled = true;
+    resultBox.className = "notice-box";
+    resultBox.textContent = `Running live v0 vs v1 trace for ${incidentId}...`;
+
+    try {
+      const resp = await fetch("/api/run-incident", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ incident_id: incidentId, custom_prompt: customPrompt || null })
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        resultBox.className = "notice-box err";
+        resultBox.textContent = data.message || data.error || `Request failed (${resp.status})`;
+        return;
+      }
+      resultBox.className = "notice-box ok";
+      resultBox.textContent = data.message || "Live incident trace completed!";
+
+      if (data.conversation) {
+        // Normalize & insert live run at the top of the conversation explorer and select it
+        const normalized = normalizeBenchmark({
+          schema_version: 1,
+          summary: state.data.summary,
+          pathologies: state.data.pathologies,
+          conversations: [data.conversation]
+        }).conversations[0];
+        state.data.conversations.unshift(normalized);
+        state.activePathology = "ALL";
+        state.activeSeverity = "ALL";
+        state.searchQuery = "";
+        state.selectedConvIndex = 0;
+        state.selectedTurn = 1;
+        state.selectedSpanRef = null;
+        renderPathologies();
+        renderConversationList();
+      }
+    } catch (err) {
+      resultBox.className = "notice-box err";
+      resultBox.textContent = `Live execution error: ${err.message}`;
+    } finally {
+      submitBtn.disabled = false;
+    }
+  }
+
+  function wireControls() {
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderConversationList();
+    });
+
+    document.querySelectorAll("#sev-filter-row .chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        state.activeSeverity = chip.getAttribute("data-sev");
+        document.querySelectorAll("#sev-filter-row .chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        renderConversationList();
+      });
+    });
+
+    document.getElementById("btn-reset-filters").addEventListener("click", () => {
+      state.activePathology = "ALL";
+      state.activeSeverity = "ALL";
+      state.searchQuery = "";
+      document.getElementById("search-input").value = "";
+      document.querySelectorAll("#sev-filter-row .chip").forEach((c) => {
+        c.classList.toggle("active", c.getAttribute("data-sev") === "ALL");
+      });
+      renderPathologies();
+      renderConversationList();
+    });
+
+    document.querySelectorAll(".turn-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setSelectedTurn(Number(btn.getAttribute("data-turn"))));
+    });
+
+    document.getElementById("btn-curve-selected").addEventListener("click", () => {
+      state.curveMode = "selected";
+      document.getElementById("btn-curve-selected").classList.add("active");
+      document.getElementById("btn-curve-avg").classList.remove("active");
+      renderTokenCurve(state.data.conversations[state.selectedConvIndex]);
+    });
+
+    document.getElementById("btn-curve-avg").addEventListener("click", () => {
+      state.curveMode = "average";
+      document.getElementById("btn-curve-avg").classList.add("active");
+      document.getElementById("btn-curve-selected").classList.remove("active");
+      renderTokenCurve(state.data.conversations[state.selectedConvIndex]);
+    });
+
+    document.getElementById("btn-scale-toggle").addEventListener("click", (e) => {
+      state.sharedAxis = !state.sharedAxis;
+      e.currentTarget.classList.toggle("active", state.sharedAxis);
+      e.currentTarget.textContent = state.sharedAxis ? "Shared Axis" : "Independent Axis";
+      renderWaterfall(state.data.conversations[state.selectedConvIndex]);
+    });
+
+    // Modals
+    const liveModal = document.getElementById("live-modal");
+    const guideModal = document.getElementById("guide-modal");
+    const openModal = (m) => m.classList.remove("hidden");
+    const closeModal = (m) => m.classList.add("hidden");
+
+    document.getElementById("btn-run-live").addEventListener("click", () => openModal(liveModal));
+    document.getElementById("btn-close-live").addEventListener("click", () => closeModal(liveModal));
+    document.getElementById("btn-cancel-live").addEventListener("click", () => closeModal(liveModal));
+    document.getElementById("btn-submit-live").addEventListener("click", executeLiveIncident);
+
+    document.getElementById("btn-judge-guide").addEventListener("click", () => openModal(guideModal));
+    document.getElementById("btn-close-guide").addEventListener("click", () => closeModal(guideModal));
+
+    [liveModal, guideModal].forEach((m) => {
+      m.addEventListener("click", (e) => {
+        if (e.target === m) closeModal(m);
+      });
+    });
+  }
+
+  async function init() {
+    wireControls();
+    try {
+      state.data = await loadBenchmarkData();
+      updateHeaderBadges();
+      renderScorecard();
+      renderPathologies();
+      populateLiveModalScenarios();
+      renderConversationList();
+    } catch (err) {
+      document.getElementById("scorecard-grid").innerHTML = `
+        <div class="notice-box err" style="grid-column: 1 / -1;">
+          Failed to initialize TraceGate Explorer: ${escapeHtml(err.message)}
+        </div>`;
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();

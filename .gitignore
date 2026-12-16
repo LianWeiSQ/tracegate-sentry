@@ -6,7 +6,10 @@ __pycache__/
 !.env.example
 .pytest_cache/
 .ruff_cache/
+.DS_Store
 node_modules/
 *.egg-info/
+*.pem
+*.key
 dist/
 build/
