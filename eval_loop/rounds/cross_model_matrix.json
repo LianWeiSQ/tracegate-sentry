@@ -1,0 +1,236 @@
+{
+  "generated_at": "2026-12-17T08:03:06.200282+00:00",
+  "primary_model": "deepseek-v4.1-flash-1214",
+  "attempts": [
+    {
+      "provider": "glm-5.3",
+      "model": "GLM-5.3",
+      "family": "glm",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1112.8,
+      "usage": {
+        "prompt_tokens": 171,
+        "completion_tokens": 44,
+        "total_tokens": 215
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "kimi-k3",
+      "model": "Kimi-K3",
+      "family": "kimi",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1351.8,
+      "usage": {
+        "prompt_tokens": 187,
+        "completion_tokens": 64,
+        "total_tokens": 251
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "kimi-k3",
+      "model": "Kimi-K3.1-Pro",
+      "family": "kimi",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1314.8,
+      "usage": {
+        "prompt_tokens": 187,
+        "completion_tokens": 64,
+        "total_tokens": 251
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "deepseek-v4.1-flash",
+      "model": "DeepSeek-V4.1-Flash",
+      "family": "deepseek",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 443.4,
+      "usage": {
+        "prompt_tokens": 315,
+        "completion_tokens": 64,
+        "total_tokens": 379
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "deepseek-v4.1-flash",
+      "model": "deepseek-v4.1-flash-1214",
+      "family": "deepseek",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 535.8,
+      "usage": {
+        "prompt_tokens": 315,
+        "completion_tokens": 64,
+        "total_tokens": 379
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "openai",
+      "model": "gpt-6.2-sol",
+      "family": "openai",
+      "live": false,
+      "tool_call_ok": false,
+      "latency_ms": 640.6,
+      "usage": null,
+      "tool_name": null,
+      "error_type": "invalid_request_error",
+      "status_code": 401,
+      "error_code": "token_expired"
+    },
+    {
+      "provider": "kimi-k3",
+      "model": "kimi-k3",
+      "family": "kimi",
+      "live": false,
+      "tool_call_ok": false,
+      "latency_ms": 50.8,
+      "usage": null,
+      "tool_name": null,
+      "error_type": "RuntimeError",
+      "status_code": 401
+    }
+  ],
+  "live_ready_families": [
+    "glm",
+    "kimi",
+    "deepseek"
+  ],
+  "live_ready_models": [
+    {
+      "provider": "glm-5.3",
+      "model": "GLM-5.3",
+      "family": "glm",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1112.8,
+      "usage": {
+        "prompt_tokens": 171,
+        "completion_tokens": 44,
+        "total_tokens": 215
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "kimi-k3",
+      "model": "Kimi-K3",
+      "family": "kimi",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1351.8,
+      "usage": {
+        "prompt_tokens": 187,
+        "completion_tokens": 64,
+        "total_tokens": 251
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "kimi-k3",
+      "model": "Kimi-K3.1-Pro",
+      "family": "kimi",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1314.8,
+      "usage": {
+        "prompt_tokens": 187,
+        "completion_tokens": 64,
+        "total_tokens": 251
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "deepseek-v4.1-flash",
+      "model": "DeepSeek-V4.1-Flash",
+      "family": "deepseek",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 443.4,
+      "usage": {
+        "prompt_tokens": 315,
+        "completion_tokens": 64,
+        "total_tokens": 379
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "deepseek-v4.1-flash",
+      "model": "deepseek-v4.1-flash-1214",
+      "family": "deepseek",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 535.8,
+      "usage": {
+        "prompt_tokens": 315,
+        "completion_tokens": 64,
+        "total_tokens": 379
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    }
+  ],
+  "three_model_matrix": [
+    {
+      "provider": "deepseek-v4.1-flash",
+      "model": "deepseek-v4.1-flash-1214",
+      "family": "deepseek",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 535.8,
+      "usage": {
+        "prompt_tokens": 315,
+        "completion_tokens": 64,
+        "total_tokens": 379
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "glm-5.3",
+      "model": "GLM-5.3",
+      "family": "glm",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1112.8,
+      "usage": {
+        "prompt_tokens": 171,
+        "completion_tokens": 44,
+        "total_tokens": 215
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    },
+    {
+      "provider": "kimi-k3",
+      "model": "Kimi-K3",
+      "family": "kimi",
+      "live": true,
+      "tool_call_ok": true,
+      "latency_ms": 1351.8,
+      "usage": {
+        "prompt_tokens": 187,
+        "completion_tokens": 64,
+        "total_tokens": 251
+      },
+      "tool_name": "ping_tool",
+      "error_type": null
+    }
+  ],
+  "matrix_family_count": 3
+}

@@ -1,0 +1,90 @@
+{
+  "label": "kimi_k3",
+  "suite": "external",
+  "model": "Kimi-K3",
+  "provider": "kimi",
+  "mode": "live",
+  "generated_at": "2026-12-17T08:28:29.570712+00:00",
+  "cases": 16,
+  "sealed_manifest_sha256": "122e353cf3e23c7862752b5ccfb73bab5b89eca1acb9b54cb2c38f4b88df15f5",
+  "sentry": {
+    "enabled": true,
+    "expected_traces": 96,
+    "http_200_matching_release": 96,
+    "failed_or_missing": [],
+    "receipt_status_counts": {
+      "200": 96
+    },
+    "receipts_received": 96
+  },
+  "summary": {
+    "v0_naive": {
+      "diagnosis_accuracy": 0.0,
+      "decision_accuracy": 0.5,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 16,
+      "diagnosis_and_decision_correct": 0,
+      "agent_name": "incident-triage-v0-naive",
+      "release": "tracegate@v0",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.0,
+      "resolved_incidents": 0,
+      "total_input_tokens": 374983,
+      "total_output_tokens": 19866,
+      "total_tokens": 394849,
+      "estimated_cost_usd": 0.06816705,
+      "cost_per_resolved_incident_usd": null,
+      "latency_p50_ms": 0.875,
+      "latency_p95_ms": 18045.939,
+      "llm_calls": 64,
+      "tool_calls": 46,
+      "broken_tool_calls": 0,
+      "wasted_retry_tokens": 0,
+      "turn_input_tokens_avg": [
+        23436.44,
+        0,
+        0
+      ]
+    },
+    "tracegate_guarded": {
+      "diagnosis_accuracy": 0.0,
+      "decision_accuracy": 0.5,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 16,
+      "diagnosis_and_decision_correct": 0,
+      "agent_name": "incident-triage-guarded",
+      "release": "tracegate@guarded",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.0,
+      "resolved_incidents": 0,
+      "total_input_tokens": 29789,
+      "total_output_tokens": 18630,
+      "total_tokens": 48419,
+      "estimated_cost_usd": 0.01564635,
+      "cost_per_resolved_incident_usd": null,
+      "latency_p50_ms": 11313.3575,
+      "latency_p95_ms": 18004.907,
+      "llm_calls": 54,
+      "tool_calls": 97,
+      "broken_tool_calls": 0,
+      "wasted_retry_tokens": 0,
+      "turn_input_tokens_avg": [
+        1049.44,
+        812.38,
+        0
+      ]
+    }
+  },
+  "raw_output_path": "/tmp/tracegate_m1_sealed/kimi_k3_raw.json",
+  "constants": {
+    "concurrency": 4,
+    "variants": [
+      "v0_naive",
+      "tracegate_guarded"
+    ]
+  }
+}

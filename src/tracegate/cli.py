@@ -12,9 +12,10 @@ import httpx
 from dotenv import dotenv_values, load_dotenv
 from sentry_sdk.utils import BadDsn, Dsn
 
-from .benchmark import benchmark
+from .benchmark import ABLATIONS, benchmark
 from .llm import Live, Rates, Replay
-from .telemetry import flush_sentry, init_sentry
+from .real import RELEASE, diagnose
+from .telemetry import attach_sentry_receipts, flush_sentry, init_sentry
 
 
 def preflight_settings(path: Path) -> dict[str, str]:
@@ -70,14 +71,50 @@ def save(data, output):
             temp.unlink(missing_ok=True)
 
 
+async def real_run(args, rates, settings):
+    async with httpx.AsyncClient(timeout=90) as client:
+        return await diagnose(Live(client, settings), rates, args.log_file, args.repo)
+
+
+def run_diagnosis(args, rates, settings, parser):
+    try:
+        enabled = init_sentry(release=RELEASE)
+        try:
+            result = asyncio.run(real_run(args, rates, settings))
+        finally:
+            receipts = flush_sentry() if enabled else None
+    except (OSError, ValueError, RuntimeError, httpx.HTTPError, BadDsn):
+        parser.error(
+            "Cannot verify diagnosis. Check log, Git checkout, model settings and response schema."
+        )
+    receipt = (receipts or {}).get(result["trace_id"])
+    result["sentry_http_status"] = receipt[1] if receipt and receipt[0] == RELEASE else None
+    if args.output:
+        save(result, args.output)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if enabled and result["sentry_http_status"] != 200:
+        parser.error("Sentry HTTP 200 and matching release could not be confirmed.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["benchmark", "preflight"], nargs="?", default="benchmark")
-    parser.add_argument("--mode", choices=["live", "replay"])
-    parser.add_argument("--limit", type=int, default=24, help="incidents per release (1-24)")
     parser.add_argument(
-        "--variant", choices=["v0", "v1", "v2", "v3", "all"], help="default: the v0/v1 pair"
+        "command", choices=["benchmark", "preflight", "diagnose-real"], nargs="?", default="benchmark"
     )
+    parser.add_argument(
+        "--log-file", type=Path, help="Python traceback to send after scrubbing (diagnose-real)"
+    )
+    parser.add_argument(
+        "--repo", type=Path, help="Include read-only source and Git context from this checkout"
+    )
+    parser.add_argument("--mode", choices=["live", "replay"])
+    parser.add_argument("--limit", type=int, help="incidents per release (live 1-24, recorded replay 1-4)")
+    parser.add_argument(
+        "--variant",
+        choices=["v0", "v1", "v2", "v3", "all", "ablation", "legacy", *ABLATIONS],
+        help="default: naive + guarded on Dev-24. Use ablation for four arms, legacy for the binary pair",
+    )
+    parser.add_argument("--ablation", dest="variant", action="store_const", const="ablation")
     parser.add_argument("--output", type=Path)
     parser.add_argument(
         "--sentry-smoke",
@@ -85,6 +122,15 @@ def main(argv=None):
         help="require a DSN, run one paired incident and print the trace IDs",
     )
     args = parser.parse_args(argv)
+    if args.command == "diagnose-real":
+        if not args.log_file or args.mode == "replay":
+            parser.error("diagnose-real requires --log-file and uses live mode")
+        if args.output and (
+            args.output.resolve() == args.log_file.resolve() or args.output.suffix != ".json"
+        ):
+            parser.error("Choose a distinct .json output file")
+    elif args.log_file or args.repo:
+        parser.error("--log-file and --repo require diagnose-real")
     env_file = Path.cwd() / ".env"
     preflight = args.command == "preflight"
     if preflight:
@@ -102,14 +148,19 @@ def main(argv=None):
     else:
         load_dotenv(env_file, interpolate=False)
         settings = os.environ
-        args.mode = args.mode or "replay"
+        args.mode = args.mode or ("live" if args.command == "diagnose-real" else "replay")
         if args.sentry_smoke and not settings.get("SENTRY_DSN"):
             parser.error("--sentry-smoke requires SENTRY_DSN")
     limit = 1 if args.sentry_smoke else args.limit
-    filename = "sentry_smoke.json" if args.sentry_smoke else "latest_benchmark.json"
-    filename = "preflight.json" if preflight else filename
-    if args.variant:
-        filename = f"{Path(filename).stem}_{args.variant}.json"
+    if args.sentry_smoke:
+        stem = "preflight" if preflight else "sentry_smoke"
+        filename = f"{stem}_{args.variant}.json" if args.variant else f"{stem}.json"
+    elif args.mode == "replay":
+        filename = "latest_replay_benchmark.json"
+    elif args.variant and args.variant not in ("ablation", "all"):
+        filename = f"latest_benchmark_{args.variant}.json"
+    else:
+        filename = "latest_benchmark.json"
     output = args.output or Path("artifacts") / filename
     try:
         rates = Rates(
@@ -120,13 +171,14 @@ def main(argv=None):
         parser.error(
             "Set finite nonnegative numbers for TRACEGATE_INPUT_USD_PER_M and TRACEGATE_OUTPUT_USD_PER_M"
         )
+    if args.command == "diagnose-real":
+        return run_diagnosis(args, rates, settings, parser)
     try:
         enabled = init_sentry(dsn=settings["SENTRY_DSN"]) if preflight else init_sentry()
     except (ValueError, BadDsn):
         parser.error("SENTRY_DSN is invalid")
     try:
         result = asyncio.run(run(args.mode, limit, rates, settings, args.variant))
-        save(result, output)
     except (ValueError, RuntimeError, httpx.HTTPError) as exc:
         if isinstance(exc, httpx.HTTPError):
             parser.error(f"Chat Completions transport failure ({type(exc).__name__})")
@@ -134,21 +186,19 @@ def main(argv=None):
             parser.error("Invalid model configuration or response. Check the project .env")
         parser.error(str(exc))
     finally:
-        if enabled:
-            receipts = flush_sentry()
+        receipts = flush_sentry() if enabled else None
+    attach_sentry_receipts(result, enabled=enabled, receipts=receipts)
+    save(result, output)
     if not preflight:
         print(json.dumps(result["summary"], indent=2))
     print(f"Wrote {args.mode} benchmark to {output}")
     if enabled:
         if receipts is not None:
-            expected = {
-                t["trace_id"]: (row["release"], 200)
-                for row in result["conversations"]
-                for t in row["turns"]
-            }
-            accepted = sum(receipts.get(tid) == value for tid, value in expected.items())
-            print(f"Sentry HTTP 200 for {accepted}/{len(expected)} traces with matching releases.")
-            if accepted != len(expected):
+            delivery = result["sentry_receipts"]
+            accepted = delivery["http_200_matching_release"]
+            expected = delivery["expected_traces"]
+            print(f"Sentry HTTP 200 for {accepted}/{expected} traces with matching releases.")
+            if accepted != expected or delivery["dropped_spans"]:
                 parser.error("Some traces lack HTTP 200 confirmation. The local report was saved.")
         else:
             print("Flushed Sentry SDK. Verify ingestion in your project.")

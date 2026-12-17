@@ -8,7 +8,38 @@ import sentry_sdk
 from tracegate import cli
 from tracegate.benchmark import benchmark
 from tracegate.llm import Replay
-from tracegate.telemetry import flush_sentry, init_sentry
+from tracegate.telemetry import ReceiptLedger, attach_sentry_receipts, flush_sentry, init_sentry
+
+
+def test_split_batches_rejected_mixed_or_missing_and_controls_are_not_confirmed():
+    release = "tracegate@guarded"
+    turns = [{"trace_id": f"{n:032x}", "spans": [{}, {}]} for n in range(6)]
+    control = {"trace_id": "f" * 32, "spans": [{}]}
+    report = {
+        "conversations": [
+            {"release": release, "turns": turns},
+            {"release": "tracegate@null", "sentry_eligible": False, "turns": [control]},
+        ]
+    }
+    ledger = ReceiptLedger()
+    for i, codes in enumerate(((200, 200), (503, 200), (200, None), (200,), ())):
+        for status in codes:
+            ledger.record(turns[i]["trace_id"], release, status, 1)
+    ledger.record(turns[5]["trace_id"], "untrusted-release", 200, 2)
+    ledger.record(control["trace_id"], "tracegate@null", 200, 1)
+    ledger.dropped[release] = 2
+    attach_sentry_receipts(report, enabled=True, receipts=ledger)
+    summary = report["sentry_receipts"]
+    assert summary["expected_traces"] == 6 and summary["http_200_matching_release"] == 1
+    assert summary["failed_or_missing"] == [t["trace_id"] for t in turns[1:]]
+    assert summary["total_envelopes"] == 8 and summary["http_200_envelopes"] == 6
+    assert summary["receipt_status_counts"] == {"200": 6, "503": 1, "network_error": 1}
+    assert summary["dropped_spans"] == summary["transport_errors"] == 2
+    assert set(summary["by_release"]) == {release}
+    assert "untrusted-release" not in json.dumps(report)
+    assert [t["sentry_http_status"] for t in turns] == [200, 503, None, 200, None, 200]
+    assert [t["receipt_verified"] for t in turns] == [True, False, False, False, False, False]
+    assert control["sentry_http_status"] is None and not control["receipt_verified"]
 
 
 class Capture(sentry_sdk.Transport):
@@ -31,7 +62,7 @@ def test_interleaved_releases_survive_batching(monkeypatch):
     transport = Capture()
     init_sentry(transport=transport)
     try:
-        report = asyncio.run(benchmark(Replay()))
+        report = asyncio.run(benchmark(Replay(), variant="legacy"))
     finally:
         flush_sentry()
     assert len(transport.trace_headers) == 144
@@ -60,8 +91,8 @@ def test_replay_smoke_streams_sdk_spans(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SENTRY_DSN", "https://fake@example.invalid/1")
     transport = Capture()
     monkeypatch.setattr(cli, "init_sentry", lambda: init_sentry(transport=transport))
-    cli.main(["benchmark", "--mode", "replay", "--sentry-smoke"])
-    report = json.loads((tmp_path / "artifacts/sentry_smoke.json").read_text())
+    cli.main(["benchmark", "--mode", "replay", "--sentry-smoke", "--variant", "legacy"])
+    report = json.loads((tmp_path / "artifacts/sentry_smoke_legacy.json").read_text())
     stdout = capsys.readouterr().out
     assert sentry_sdk.get_client().options["traces_sample_rate"] == 1.0
     assert sentry_sdk.get_client().options["data_collection"]["gen_ai"]["inputs"] is True
@@ -118,7 +149,7 @@ def test_concurrent_incidents_do_not_mix_conversation_or_release():
     transport = Capture()
     init_sentry(dsn="https://fake@example.invalid/1", transport=transport)
     try:
-        report = asyncio.run(benchmark(ConcurrentReplay(), limit=5))
+        report = asyncio.run(benchmark(ConcurrentReplay(), limit=5, variant="legacy"))
     finally:
         flush_sentry()
     expected = {turn["trace_id"]: row for row in report["conversations"] for turn in row["turns"]}
@@ -132,7 +163,7 @@ def test_concurrent_incidents_do_not_mix_conversation_or_release():
 def test_smoke_requires_dsn(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(SystemExit, match="2"):
-        cli.main(["--sentry-smoke"])
+        cli.main(["--sentry-smoke", "--variant", "legacy"])
     assert not (tmp_path / "artifacts").exists()
 
 

@@ -31,7 +31,10 @@ def test_sampling_and_reproducibility(replay):
     assert len({i.service for i in INCIDENTS}) == 24
     assert len({c["conversation_id"] for c in replay["conversations"]}) == 48
     assert len({t["trace_id"] for v in AGENTS for t in turns(replay, v)}) == 144
-    assert asyncio.run(benchmark(Replay(), 1))["conversations"] == replay["conversations"][:2]
+    assert (
+        asyncio.run(benchmark(Replay(), 1, variant="legacy"))["conversations"]
+        == replay["conversations"][:2]
+    )
 
 
 def test_accuracy_and_savings(replay):
@@ -135,7 +138,7 @@ def test_conflict_adjudication_uses_evidence(replay, monkeypatch):
         for r in rows
     )
     monkeypatch.setattr("tracegate.agents.gate", lambda *_: "routine")
-    control = asyncio.run(benchmark(Replay()))
+    control = asyncio.run(benchmark(Replay(), variant="legacy"))
     assert (
         control["summary"]["v1_tracegate"]["rca_accuracy"]
         < replay["summary"]["v1_tracegate"]["rca_accuracy"]

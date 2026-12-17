@@ -14,9 +14,9 @@ from tracegate import cli
 from tracegate.agents import Agent
 from tracegate.benchmark import benchmark
 from tracegate.evidence import IndexedArtifacts, fits
+from tracegate.legacy import INCIDENTS
 from tracegate.llm import Live, Replay, Reply, tokens
 from tracegate.privacy import encode
-from tracegate.scenarios import INCIDENTS
 from tracegate.telemetry import flush_sentry, init_sentry
 from tracegate.tools import PRIMARY, Tools, ToolSchemaError
 from tracegate.v2 import V2Policy, check_canary, conflict_gate, decide
@@ -355,11 +355,19 @@ def test_v2_and_all_cli_modes_and_real_sdk_envelopes(tmp_path, monkeypatch):
     finally:
         flush_sentry()
     output = tmp_path / "artifacts"
-    report = json.loads((output / "latest_benchmark_all.json").read_text())
+    replay_path = output / "latest_replay_benchmark.json"
+    report = json.loads(replay_path.read_text())
     assert len(report["conversations"]) == 4
-    assert Counter(transport.headers.values()) == {f"tracegate@v{i}": 3 for i in range(4)}
+    assert Counter(transport.headers.values()) == {
+        "tracegate@v0": 3,
+        "tracegate@guarded": 3,
+    }
     for row in report["conversations"]:
-        assert all(transport.headers[t["trace_id"]] == row["release"] for t in row["turns"])
+        if row["sentry_eligible"]:
+            assert all(transport.headers[t["trace_id"]] == row["release"] for t in row["turns"])
+        else:
+            assert row["variant"] in {"null_llm", "ratio_rule_only"}
+            assert all(t["trace_id"] not in transport.headers for t in row["turns"])
     cli.main(["benchmark", "--variant", "v2", "--limit", "1"])
-    assert (output / "latest_benchmark_v2.json").exists()
+    assert list(json.loads(replay_path.read_text())["summary"]) == ["v2_tracegate"]
     assert not (output / "latest_benchmark.json").exists()

@@ -1,0 +1,66 @@
+{
+  "null_llm": {
+    "summary": {
+      "diagnosis_accuracy": 0.0,
+      "decision_accuracy": 0.5,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 16,
+      "diagnosis_and_decision_correct": 0,
+      "agent_name": "no-model-control",
+      "release": "tracegate@null",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.0,
+      "resolved_incidents": 0,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "total_tokens": 0,
+      "estimated_cost_usd": 0.0,
+      "cost_per_resolved_incident_usd": null,
+      "latency_p50_ms": 1.0,
+      "latency_p95_ms": 1,
+      "llm_calls": 0,
+      "tool_calls": 0,
+      "broken_tool_calls": 0,
+      "wasted_retry_tokens": 0,
+      "turn_input_tokens_avg": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "ratio_rule_only": {
+    "summary": {
+      "diagnosis_accuracy": 0.25,
+      "decision_accuracy": 0.5,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 0,
+      "diagnosis_and_decision_correct": 1,
+      "agent_name": "ratio-only-control",
+      "release": "tracegate@ratio",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.25,
+      "resolved_incidents": 4,
+      "total_input_tokens": 0,
+      "total_output_tokens": 0,
+      "total_tokens": 0,
+      "estimated_cost_usd": 0.0,
+      "cost_per_resolved_incident_usd": 0.0,
+      "latency_p50_ms": 1.0,
+      "latency_p95_ms": 376,
+      "llm_calls": 0,
+      "tool_calls": 32,
+      "broken_tool_calls": 0,
+      "wasted_retry_tokens": 0,
+      "turn_input_tokens_avg": [
+        0,
+        0,
+        0
+      ]
+    }
+  }
+}

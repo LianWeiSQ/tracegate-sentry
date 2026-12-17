@@ -1,0 +1,20 @@
+Traceback (most recent call last):
+  File "examples/real_crash_worker.py", line 13, in <module>
+    print(build_invoice_event(Decimal("19.99")))
+          ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "examples/real_crash_worker.py", line 9, in build_invoice_event
+    return encode({"event": "invoice.paid", "amount": amount, "currency": "USD"})
+  File "src/tracegate/privacy.py", line 42, in encode
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False, sort_keys=True)
+           ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<stdlib>/json/__init__.py", line 242, in dumps
+    **kw).encode(obj)
+          ~~~~~~^^^^^
+  File "<stdlib>/json/encoder.py", line 202, in encode
+    chunks = self.iterencode(o, _one_shot=True)
+  File "<stdlib>/json/encoder.py", line 263, in iterencode
+    return _iterencode(o, 0)
+  File "<stdlib>/json/encoder.py", line 182, in default
+    raise TypeError(f'Object of type {o.__class__.__name__} '
+                    f'is not JSON serializable')
+TypeError: Object of type Decimal is not JSON serializable

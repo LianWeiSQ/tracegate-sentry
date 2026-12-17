@@ -1,0 +1,90 @@
+{
+  "label": "deepseek",
+  "suite": "external",
+  "model": "deepseek-v4.1-flash-1214",
+  "provider": "deepseek",
+  "mode": "live",
+  "generated_at": "2026-12-17T08:22:19.550691+00:00",
+  "cases": 16,
+  "sealed_manifest_sha256": "122e353cf3e23c7862752b5ccfb73bab5b89eca1acb9b54cb2c38f4b88df15f5",
+  "sentry": {
+    "enabled": true,
+    "expected_traces": 96,
+    "http_200_matching_release": 96,
+    "failed_or_missing": [],
+    "receipt_status_counts": {
+      "200": 96
+    },
+    "receipts_received": 96
+  },
+  "summary": {
+    "v0_naive": {
+      "diagnosis_accuracy": 0.625,
+      "decision_accuracy": 0.875,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 10,
+      "diagnosis_and_decision_correct": 10,
+      "agent_name": "incident-triage-v0-naive",
+      "release": "tracegate@v0",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.375,
+      "resolved_incidents": 6,
+      "total_input_tokens": 1714735,
+      "total_output_tokens": 26753,
+      "total_tokens": 1741488,
+      "estimated_cost_usd": 0.27326205,
+      "cost_per_resolved_incident_usd": 0.04554367,
+      "latency_p50_ms": 2730.3715,
+      "latency_p95_ms": 4323.322,
+      "llm_calls": 214,
+      "tool_calls": 93,
+      "broken_tool_calls": 0,
+      "wasted_retry_tokens": 0,
+      "turn_input_tokens_avg": [
+        27495.75,
+        39766.31,
+        39908.88
+      ]
+    },
+    "tracegate_guarded": {
+      "diagnosis_accuracy": 0.5,
+      "decision_accuracy": 0.75,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 12,
+      "diagnosis_and_decision_correct": 8,
+      "agent_name": "incident-triage-guarded",
+      "release": "tracegate@guarded",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.25,
+      "resolved_incidents": 4,
+      "total_input_tokens": 44578,
+      "total_output_tokens": 7841,
+      "total_tokens": 52419,
+      "estimated_cost_usd": 0.0113913,
+      "cost_per_resolved_incident_usd": 0.00284783,
+      "latency_p50_ms": 907.467,
+      "latency_p95_ms": 1884.06,
+      "llm_calls": 72,
+      "tool_calls": 118,
+      "broken_tool_calls": 0,
+      "wasted_retry_tokens": 0,
+      "turn_input_tokens_avg": [
+        1102,
+        1061.62,
+        622.5
+      ]
+    }
+  },
+  "raw_output_path": "/tmp/tracegate_m1_sealed/deepseek_raw.json",
+  "constants": {
+    "concurrency": 4,
+    "variants": [
+      "v0_naive",
+      "tracegate_guarded"
+    ]
+  }
+}

@@ -3,8 +3,8 @@ import json
 
 import pytest
 
+from tracegate.legacy import INCIDENTS
 from tracegate.privacy import encode, redact
-from tracegate.scenarios import INCIDENTS
 from tracegate.tools import (
     Artifacts,
     InvalidPatternError,

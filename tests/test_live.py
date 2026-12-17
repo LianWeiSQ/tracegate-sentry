@@ -10,8 +10,8 @@ import httpx
 import pytest
 
 from tracegate import cli
+from tracegate.legacy import INCIDENTS
 from tracegate.llm import Live
-from tracegate.scenarios import INCIDENTS
 from tracegate.tools import PRIMARY, Tools
 
 
@@ -76,7 +76,7 @@ def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
             (tmp_path / ".env").write_text("\n".join(f"{k}={v}" for k, v in config.items()))
             monkeypatch.setenv("OPENAI_API_KEY", "must-ignore-shell-key")
             args = ["preflight"]
-            filename = "preflight.json"
+            filename = "preflight_legacy.json"
         else:
             for k, v in config.items():
                 monkeypatch.setenv(k, v)
@@ -85,7 +85,7 @@ def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            cli.main(args)
+            cli.main([*args, "--variant", "legacy"])
         finally:
             server.shutdown()
             thread.join()
@@ -103,6 +103,23 @@ def test_live_cli_and_flush(monkeypatch, tmp_path, command, capsys):
         for sensitive in (config["OPENAI_API_KEY"], config["SENTRY_DSN"], "must-ignore-shell-key"):
             assert sensitive not in captured.out + captured.err
     assert len(envelopes) == 6 and all(envelopes)
+    ledger = report["sentry_receipts"]
+    assert ledger["enabled"] and ledger["flushed"] and ledger["receipts_available"]
+    assert ledger["expected_traces"] == ledger["http_200_matching_release"] == 6
+    assert ledger["total_envelopes"] == ledger["http_200_envelopes"] == len(envelopes)
+    assert ledger["receipt_status_counts"] == {"200": 6}
+    assert ledger["transport_errors"] == ledger["dropped_spans"] == 0
+    assert not ledger["failed_or_missing"]
+    assert set(ledger["by_release"]) == {"tracegate@v0", "tracegate@v1"}
+    for counts in ledger["by_release"].values():
+        assert counts["http_200_matching_release"] == counts["expected_traces"] == 3
+    assert all(
+        t["sentry_http_status"] == 200 and t["receipt_verified"]
+        for row in report["conversations"]
+        for t in row["turns"]
+    )
+    for private in (*config.values(), "127.0.0.1", "http://", "Authorization"):
+        assert private not in json.dumps(ledger)
     assert report["mode"] == "live" and report["provider"] == "litellm"
     assert len(model_calls) == sum(s["llm_calls"] for s in report["summary"].values())
     for path, auth, request in model_calls:
@@ -155,7 +172,55 @@ def test_missing_sentry_receipt_is_reported_as_failure(tmp_path, monkeypatch, ca
         cli.main(["benchmark", "--mode", "replay", "--sentry-smoke"])
     output = capsys.readouterr()
     assert "0/6 traces" in output.out and "lack HTTP 200 confirmation" in output.err
-    assert (tmp_path / "artifacts/sentry_smoke.json").is_file()
+    saved = json.loads((tmp_path / "artifacts/sentry_smoke.json").read_text())
+    ledger = saved["sentry_receipts"]
+    assert ledger["expected_traces"] == 6 and ledger["http_200_matching_release"] == 0
+    assert ledger["total_envelopes"] == 0 and len(ledger["failed_or_missing"]) == 6
+    for row in saved["conversations"]:
+        assert all(t["sentry_http_status"] is None and not t["receipt_verified"] for t in row["turns"])
+
+
+def test_sdk_http_rejection_is_persisted_without_response_body(tmp_path, monkeypatch):
+    class Reject(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(503)
+            self.end_headers()
+            self.wfile.write(b"internal response details")
+
+        def log_message(self, fmt, *args):
+            pass
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Reject) as server:
+        monkeypatch.setenv("SENTRY_DSN", f"http://test-only@127.0.0.1:{server.server_port}/1")
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with pytest.raises(SystemExit, match="2"):
+                cli.main(["benchmark", "--ablation", "--sentry-smoke"])
+        finally:
+            server.shutdown()
+            thread.join()
+    text = (tmp_path / "artifacts/sentry_smoke_ablation.json").read_text()
+    assert "internal response details" not in text and "test-only@" not in text
+    report = json.loads(text)
+    ledger = report["sentry_receipts"]
+    assert ledger["expected_traces"] == 6 and ledger["http_200_matching_release"] == 0
+    assert ledger["receipt_status_counts"] == {"503": 6}
+    assert ledger["transport_errors"] == 6
+    assert set(ledger["by_release"]) == {"tracegate@v0", "tracegate@guarded"}
+    dropped = 0
+    for row in report["conversations"]:
+        for turn in row["turns"]:
+            assert not turn["receipt_verified"]
+            if row["sentry_eligible"]:
+                assert turn["sentry_http_status"] == 503
+                dropped += len(turn["spans"])
+            else:
+                assert turn["sentry_http_status"] is None
+    assert ledger["dropped_spans"] == dropped > 0
 
 
 def test_refuses_missing_remote_key(tmp_path, monkeypatch):

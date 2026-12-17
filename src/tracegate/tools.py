@@ -8,8 +8,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from . import snapshots
 from .privacy import encode, redact
-from .scenarios import Incident
+from .scenarios import CATEGORIES, Observation
 
 
 class ToolSchemaError(ValueError):
@@ -47,11 +48,15 @@ class Revision(Service):
 
 
 class Canary(Service):
-    intervention: Literal["deploy", "dependency"]
+    intervention: Literal["deploy", "dependency", "config", "capacity"]
+
+
+class Mitigation(Canary):
+    target: str = Field(min_length=1, max_length=128)
 
 
 class Postmortem(Service):
-    cause: Literal["deploy", "dependency", "unknown"]
+    cause: Literal["deploy", "dependency", "config", "capacity", "unknown"]
     evidence: str
     decision: Literal["proceed", "hold"]
 
@@ -119,7 +124,7 @@ class Artifacts:
 
 
 class Tools:
-    def __init__(self, incident: Incident):
+    def __init__(self, incident):
         self.incident = incident
         self.artifacts = Artifacts()
 
@@ -132,7 +137,9 @@ class Tools:
         elif turn == 2:
             args["revision"] = inc.revision
         elif turn == 3:
-            args["intervention"] = prior if prior in inc.causes else "deploy"
+            args["intervention"] = (
+                prior if isinstance(inc, Observation) or prior in inc.causes else "deploy"
+            )
         return args
 
     def validate(self, tool: str, args: dict) -> None:
@@ -141,9 +148,14 @@ class Tools:
         if tool == "query_error_events" and "time_window" in args:
             raise InvalidTimeWindowError("replace time_window with ISO start_ts and end_ts")
         try:
-            parsed = SCHEMAS[tool].model_validate(args)
-        except ValidationError as exc:
-            raise ToolSchemaError(str(exc)) from exc
+            schema = SCHEMAS[tool]
+            if isinstance(self.incident, Observation) and schema is Canary:
+                schema = Mitigation
+            parsed = schema.model_validate(args)
+        except ValidationError:
+            raise ToolSchemaError(
+                "Check required names, types and formats in the supplied schema."
+            ) from None
         if isinstance(parsed, Service) and parsed.service != self.incident.service:
             raise InvalidServiceError("service must match the alerted service slug")
         if isinstance(parsed, Revision) and parsed.revision != self.incident.revision:
@@ -173,6 +185,8 @@ class Tools:
 
     def query_error_events(self, service, start_ts, end_ts, pattern):
         inc = self.incident
+        if isinstance(inc, Observation):
+            return snapshots.error_events(inc, start_ts, end_ts, pattern)
         end = datetime.fromisoformat(end_ts)
         rows = []
         for i in range(40):
@@ -203,6 +217,16 @@ class Tools:
 
     def search_runbooks(self, service):
         inc = self.incident
+        if isinstance(inc, Observation):
+            return {
+                "actions": {
+                    "deploy": "revert the changed code",
+                    "dependency": "fail over the peer",
+                    "config": "restore previous setting",
+                    "capacity": "add resource headroom",
+                },
+                "policy": "Require >=1000 samples, <1% errors, >=5% control and no pending risk.",
+            }
         return {
             "runbook": f"ops/{service}/error-budget",
             "causes": inc.causes,
@@ -212,6 +236,8 @@ class Tools:
 
     def fetch_git_blame_diff(self, service, revision):
         inc = self.incident
+        if isinstance(inc, Observation):
+            return snapshots.git_diff(inc)
         hunks = []
         for zone in ("a", "b", "c"):
             for shard in range(17):
@@ -236,6 +262,8 @@ class Tools:
 
     def inspect_service_metrics(self, service):
         inc = self.incident
+        if isinstance(inc, Observation):
+            return snapshots.metrics(inc)
         return {
             "service": service,
             "metric": inc.metric,
@@ -259,8 +287,32 @@ class Tools:
             ],
         }
 
-    def run_canary_check(self, service, intervention):
+    def run_canary_check(self, service, intervention, target=None):
         inc = self.incident
+        if isinstance(inc, Observation):
+            subjects = {
+                "deploy": inc.file,
+                "config": inc.flag,
+                "capacity": inc.pool,
+                "dependency": inc.upstream,
+            }
+            if subjects.get(intervention) != target:
+                return {"service": service, "matched": False, "error": "No matching canary observation."}
+            return {
+                "service": service,
+                "region": inc.region,
+                "revision": inc.revision,
+                "check_type": "mitigation",
+                "target": target,
+                "matched": True,
+                "action": self.search_runbooks(service)["actions"][intervention],
+                "intervention": intervention,
+                "traffic_pct": 5,
+                "samples": inc.samples,
+                "control_error_pct": inc.current_pct,
+                "canary_error_pct": inc.canary_rates[CATEGORIES.index(intervention)],
+                "pending_risk": inc.risk,
+            }
         return {
             "service": service,
             "intervention": intervention,
@@ -275,9 +327,9 @@ class Tools:
         inc = self.incident
         return {
             "title": f"{inc.id} · {service} · {inc.symptom}",
-            "cause": inc.causes.get(cause, "Unresolved"),
+            "cause": cause if isinstance(inc, Observation) else inc.causes.get(cause, "Unresolved"),
             "evidence": evidence[:400],
             "decision": decision,
-            "follow_up": f"Add an alert on {inc.metric} deviation. Review {inc.revision} with the owner.",
+            "follow_up": f"Review {inc.revision} with the owner.",
             "state": "draft",
         }

@@ -8,11 +8,15 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from functools import lru_cache
+from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
 from .privacy import encode, redact
+
+REASONING_FLOOR = 2048
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,26 @@ class Reply:
     duration_ms: int = 0
     estimated_usage: bool = False
     native_tool_call: bool = False
+    attempts: int = 1
+    tool_call_id: str | None = None
+    finish_reason: str | None = None
+    response_model: str | None = None
+    effective_max_tokens: int | None = None
+    reasoning_tokens: int = 0
+    compatibility_fallbacks: tuple[str, ...] = ()
+
+
+class NullLLM:
+    """Pluggable negative control. There is no outbound request or billable usage."""
+
+    provider = "control"
+    model = "none"
+
+    def __init__(self, mode="replay"):
+        self.mode = mode
+
+    async def complete(self, messages, role, definition=None, **kwargs):
+        return Reply({}, "{}", 0, 0)
 
 
 def tokens(text: str) -> int:
@@ -70,6 +94,16 @@ class Live:
     def __init__(self, client: httpx.AsyncClient, settings: Mapping[str, str] = os.environ):
         self.client = client
         self.model = settings.get("TRACEGATE_MODEL") or "gpt-4o-mini"
+        self._deepseek = "deepseek" in self.model.lower()
+        self._reasoning = not self._deepseek
+        self._budget_field = "max_tokens"
+        self._allow_thinking_field = self._deepseek
+        self._native_tools = True
+        self.turn_timeout_s = None
+        if settings.get("TRACEGATE_TURN_TIMEOUT_S"):
+            self.turn_timeout_s = float(settings["TRACEGATE_TURN_TIMEOUT_S"])
+            if not math.isfinite(self.turn_timeout_s) or self.turn_timeout_s <= 0:
+                raise ValueError("TRACEGATE_TURN_TIMEOUT_S must be finite and positive")
         base = (settings.get("OPENAI_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
         self.endpoint = base + "/chat/completions"
         host = urlparse(base).hostname
@@ -94,39 +128,115 @@ class Live:
         if not local and urlparse(base).scheme != "https":
             raise ValueError("use HTTPS for remote providers")
 
+    def effective_max_tokens(self, requested):
+        if requested is None or not self._reasoning:
+            return requested
+        return max(requested, REASONING_FLOOR)
+
+    def _adapt_bad_request(self, response, body):
+        # Only retry compatibility failures. Never propagate the provider's error
+        # text, credentials or private reasoning into a prompt or trace.
+        detail = response.text.lower()
+        if (
+            "max_tokens" in body
+            and "max_tokens" in detail
+            and ("max_completion_tokens" in detail or "unsupported" in detail or "not supported" in detail)
+        ):
+            self._budget_field = "max_completion_tokens"
+            return "max_completion_tokens"
+        if (
+            "tools" in body
+            and "tool" in detail
+            and any(
+                token in detail
+                for token in ("unsupported", "not supported", "does not support", "unknown parameter")
+            )
+        ):
+            self._native_tools = False
+            return "json_arguments"
+        if "thinking" in body:
+            self._allow_thinking_field = False
+            self._reasoning = True
+            return "omit_thinking"
+        return None
+
     async def complete(
         self, messages: list, role: str, definition: dict | None, *, max_tokens: int | None = None
     ) -> Reply:
-        body = {"model": self.model, "messages": messages}
-        if max_tokens is not None:
-            body["max_tokens"] = max_tokens
-            if self.provider == "deepseek":
-                # Reserve the small response budget for the structured answer.
-                body["thinking"] = {"type": "disabled"}
-        if definition:
-            body["tools"] = [definition]
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
+        fallbacks = []
+        prior_inputs = prior_outputs = reasoning = 0
+        estimated = False
         # Bound retries to transient service failures. Schema re-planning is a
         # separate model call recorded by Agent.primary, never retried here.
         for attempt in range(4):
+            body = {"model": self.model, "messages": messages}
+            limit = self.effective_max_tokens(max_tokens)
+            if limit is not None:
+                body[self._budget_field] = limit
+                if self._allow_thinking_field:
+                    body["thinking"] = {"type": "disabled"}
+            if definition:
+                if self._native_tools:
+                    body["tools"] = [definition]
+                else:
+                    body["messages"] = [
+                        *messages,
+                        {
+                            "role": "user",
+                            "content": "Return a JSON arguments object for this function. "
+                            + encode(definition["function"]),
+                        },
+                    ]
             try:
                 response = await self.client.post(self.endpoint, headers=headers, json=body)
             except (httpx.ConnectError, httpx.ConnectTimeout):
                 if attempt == 3:
                     raise
-            else:
-                if response.status_code not in {429, 500, 502, 503, 504} or attempt == 3:
-                    break
-            await asyncio.sleep(2**attempt)
-        if not response.is_success:
-            raise RuntimeError(f"Chat Completions returned HTTP {response.status_code}")
-        try:
-            payload = response.json()
-            message = payload["choices"][0]["message"]
-            if not isinstance(message, dict):
-                raise TypeError
-        except (ValueError, KeyError, IndexError, TypeError) as exc:
-            raise RuntimeError("Missing Chat Completions message") from exc
+                await asyncio.sleep(2**attempt)
+                continue
+            if response.status_code == 400 and attempt < 3:
+                fallback = self._adapt_bad_request(response, body)
+                if fallback:
+                    fallbacks.append(fallback)
+                    continue
+            if response.status_code in {429, 500, 502, 503, 504} and attempt < 3:
+                await asyncio.sleep(2**attempt)
+                continue
+            if not response.is_success:
+                raise RuntimeError(f"Chat Completions returned HTTP {response.status_code}")
+            try:
+                payload = response.json()
+                choice = payload["choices"][0]
+                message = choice["message"]
+                if not isinstance(message, dict):
+                    raise TypeError
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                raise RuntimeError("Missing Chat Completions message") from exc
+            usage = payload.get("usage") or {}
+            hidden = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
+            if hidden > 0:
+                self._reasoning = True
+                self._allow_thinking_field = False
+                reasoning += hidden
+            # A previously unrecognized gateway can spend the entire cap on
+            # reasoning. Retry once at the expanded limit and bill BOTH calls.
+            if (
+                hidden
+                and limit
+                and limit < REASONING_FLOOR
+                and attempt < 3
+                and (
+                    choice.get("finish_reason") == "length"
+                    or (not message.get("content") and not message.get("tool_calls"))
+                )
+            ):
+                prior_inputs += usage.get("prompt_tokens") or prompt_tokens(messages, definition)
+                prior_outputs += usage.get("completion_tokens") or hidden
+                estimated = "prompt_tokens" not in usage or "completion_tokens" not in usage
+                fallbacks.append("reasoning_headroom")
+                continue
+            break
         calls = message.get("tool_calls") or []
         text = message.get("content") or ""
         if calls and definition:
@@ -137,16 +247,27 @@ class Live:
         if not isinstance(text, str):
             text = encode(text)
         data = redact(as_object(text))
-        usage = payload.get("usage") or {}
         prompt = usage.get("prompt_tokens")
         completion = usage.get("completion_tokens")
         return Reply(
             data,
             encode(data) if data else redact(text),
-            prompt if prompt is not None else prompt_tokens(messages, definition),
-            completion if completion is not None else tokens(text),
-            estimated_usage=prompt is None or completion is None,
+            prior_inputs
+            + (
+                prompt
+                if prompt is not None
+                else prompt_tokens(body["messages"], definition if "tools" in body else None)
+            ),
+            prior_outputs + (completion if completion is not None else tokens(text)),
+            estimated_usage=estimated or prompt is None or completion is None,
             native_tool_call=bool(calls and definition),
+            attempts=attempt + 1,
+            tool_call_id=calls[0].get("id") if calls and definition else None,
+            finish_reason=payload["choices"][0].get("finish_reason"),
+            response_model=payload.get("model"),
+            effective_max_tokens=limit,
+            reasoning_tokens=reasoning,
+            compatibility_fallbacks=tuple(fallbacks),
         )
 
 
@@ -163,7 +284,7 @@ def _plan(messages: list, tool: str) -> dict:
     seed = int(hashlib.sha256(service.encode()).hexdigest()[:8], 16)
     sticky = "[" in alert["fingerprint"]
     confused = attempts < (2 + seed % 2) and (
-        not attempts or not correction.startswith("Use exactly ") or sticky
+        not attempts or not correction.startswith("Schema error") or sticky
     )
     if tool == "query_error_events":
         pattern = re.escape(alert["fingerprint"])
@@ -238,7 +359,17 @@ def _diagnose(messages: list, role: str) -> dict:
     }
 
 
+@lru_cache(maxsize=1)
+def _recordings():
+    path = Path(__file__).with_name("smoke_replay.json")
+    if not path.exists():
+        path = Path(__file__).resolve().parents[2] / "examples" / path.name
+    return json.loads(path.read_text(encoding="utf8"))["calls"]
+
+
 class Replay:
+    """Exact prompt replay for new diagnoses. Legacy simulator only for the binary suite."""
+
     mode = "replay"
     model = "tracegate-replay-v1"
     provider = "tracegate"
@@ -248,6 +379,21 @@ class Replay:
     ) -> Reply:
         # Give all sibling routes a start time before advancing virtual time.
         await asyncio.sleep(0)
+        key = hashlib.sha256(encode([role, messages, definition]).encode()).hexdigest()
+        if recorded := _recordings().get(key):
+            data = recorded["reply"].copy()
+            return Reply(
+                data,
+                recorded.get("text", encode(data)),
+                recorded["input_tokens"],
+                recorded["output_tokens"],
+                recorded["duration_ms"],
+                native_tool_call=definition is not None,
+                finish_reason=recorded.get("finish_reason"),
+            )
+        if not definition and "evidence" in as_object(messages[1]["content"]):
+            # Do not fill gaps in a recording by inferring a category in Python.
+            raise RuntimeError("No recorded response for this exact request.")
         data = _plan(messages, definition["function"]["name"]) if definition else _diagnose(messages, role)
         if max_tokens is not None and not definition:
             data = {"cause": data["cause"], "reason": data["reason"][:120]}

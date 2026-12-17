@@ -1,0 +1,93 @@
+{
+  "label": "glm-5.3",
+  "public_model": "glm-5.3",
+  "suite": "external",
+  "model": "GLM-5.3",
+  "provider": "glm",
+  "mode": "live",
+  "generated_at": "2026-12-17T09:12:42.957735+00:00",
+  "cases": 16,
+  "sealed_manifest_sha256": "122e353cf3e23c7862752b5ccfb73bab5b89eca1acb9b54cb2c38f4b88df15f5",
+  "sentry": {
+    "enabled": true,
+    "expected_traces": 96,
+    "http_200_matching_release": 96,
+    "failed_or_missing": [],
+    "receipt_status_counts": {
+      "200": 96
+    },
+    "receipts_received": 96
+  },
+  "summary": {
+    "v0_naive": {
+      "diagnosis_accuracy": 0.125,
+      "decision_accuracy": 0.5,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 14,
+      "diagnoses_preserved_on_hold": 2,
+      "diagnosis_and_decision_correct": 0,
+      "agent_name": "incident-triage-v0-naive",
+      "release": "tracegate@v0",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.125,
+      "resolved_incidents": 2,
+      "total_input_tokens": 904254,
+      "total_output_tokens": 178099,
+      "total_tokens": 1082353,
+      "estimated_cost_usd": 0.2424975,
+      "cost_per_resolved_incident_usd": 0.12124875,
+      "latency_p50_ms": 27646.436,
+      "latency_p95_ms": 42601.057,
+      "llm_calls": 164,
+      "tool_calls": 98,
+      "broken_tool_calls": 16,
+      "wasted_retry_tokens": 15745,
+      "turn_input_tokens_avg": [
+        23000.62,
+        29481.94,
+        4033.31
+      ]
+    },
+    "tracegate_guarded": {
+      "diagnosis_accuracy": 0.4375,
+      "decision_accuracy": 0.6875,
+      "expected_holds": 8,
+      "false_proceeds": 0,
+      "abstentions": 9,
+      "diagnoses_preserved_on_hold": 4,
+      "diagnosis_and_decision_correct": 7,
+      "agent_name": "incident-triage-guarded",
+      "release": "tracegate@guarded",
+      "incidents": 16,
+      "turns": 48,
+      "rca_accuracy": 0.4375,
+      "resolved_incidents": 7,
+      "total_input_tokens": 41686,
+      "total_output_tokens": 70977,
+      "total_tokens": 112663,
+      "estimated_cost_usd": 0.0488391,
+      "cost_per_resolved_incident_usd": 0.00697701,
+      "latency_p50_ms": 19535.256,
+      "latency_p95_ms": 34080.805,
+      "llm_calls": 68,
+      "tool_calls": 113,
+      "broken_tool_calls": 0,
+      "wasted_retry_tokens": 0,
+      "turn_input_tokens_avg": [
+        988.25,
+        1176.75,
+        440.38
+      ]
+    }
+  },
+  "raw_output_path": "/tmp/tracegate_r2_sealed/glm53_raw.json",
+  "constants": {
+    "concurrency": 4,
+    "variants": [
+      "v0_naive",
+      "tracegate_guarded"
+    ]
+  }
+}

@@ -1,0 +1,281 @@
+{
+  "rubric_version": "tracegate-rubric-1.0",
+  "scorer": {
+    "identity": "Model B",
+    "model": "deepseek-v4.1-flash",
+    "blind": true,
+    "read_only": true
+  },
+  "artifact_commit": "working-tree-r3-step3.1",
+  "round": 3,
+  "checks": [
+    {
+      "id": "A1",
+      "max_points": 8,
+      "awarded": 8,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json\nd=json.load(open('\"'\"'artifacts/latest_benchmark.json'\"'\"'))\nres={}\nfor v in sorted({c['\"'\"'variant'\"'\"'] for c in d['\"'\"'conversations'\"'\"']}):\n rows=[c for c in d['\"'\"'conversations'\"'\"'] if c['\"'\"'variant'\"'\"']==v]; turns=[t for r in rows for t in r['\"'\"'turns'\"'\"']]\n no_chat=sum(not any(s['\"'\"'op'\"'\"']=='\"'\"'gen_ai.chat'\"'\"' for s in t['\"'\"'spans'\"'\"']) for t in turns); no_root=sum(not any(s['\"'\"'op'\"'\"']=='\"'\"'gen_ai.invoke_agent'\"'\"' for s in t['\"'\"'spans'\"'\"']) for t in turns)\n res[v]={'\"'\"'turns'\"'\"':len(turns),'\"'\"'no_root'\"'\"':no_root,'\"'\"'no_chat'\"'\"':no_chat}\nprint(json.dumps(res,sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "b96e55525ea8730cb9211bf454d9934fcf41676cd5098f199a0c1a83274ee513"
+      }
+    },
+    {
+      "id": "A2",
+      "max_points": 6,
+      "awarded": 6,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json\nd=json.load(open('\"'\"'artifacts/latest_benchmark.json'\"'\"')); bad=0\nfor c in d['\"'\"'conversations'\"'\"']:\n ts=c['\"'\"'turns'\"'\"']\n if len(ts)!=3 or [t['\"'\"'turn'\"'\"'] for t in ts]!=[1,2,3] or len({t['\"'\"'trace_id'\"'\"'] for t in ts})!=3: bad+=1\nprint(json.dumps({'\"'\"'conversations'\"'\"':len(d['\"'\"'conversations'\"'\"']),'\"'\"'releases'\"'\"':sorted({c['\"'\"'release'\"'\"'] for c in d['\"'\"'conversations'\"'\"']}),'\"'\"'bad'\"'\"':bad,'\"'\"'ok'\"'\"':bad==0},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "5f332cbc88a3a313e6e2c269a6128fc9a804eb73998bddcda886ee2b24d969df"
+      }
+    },
+    {
+      "id": "A3",
+      "max_points": 6,
+      "awarded": 5.5,
+      "pass": false,
+      "deduction_reason": "Dev-24 receipts persisted 144/144 traces & 174/174 envelopes; sealed 288/288 + variance 144/144; project-file privacy scan 0 hits, but ignored src/tracegate/__pycache__/*.pyc contain 33 local-path metadata hits.",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json,re\nfrom pathlib import Path\na=json.load(open('\"'\"'artifacts/latest_benchmark.json'\"'\"')); sr=a.get('\"'\"'sentry_receipts'\"'\"',{})\nr=json.load(open('\"'\"'eval_loop/rounds/r3_cross_model_summary.json'\"'\"'))\nsealed=sum(v['\"'\"'sentry'\"'\"']['\"'\"'http_200_matching_release'\"'\"'] for v in r['\"'\"'cross_model_sealed16'\"'\"'].values()); exp=sum(v['\"'\"'sentry'\"'\"']['\"'\"'expected_traces'\"'\"'] for v in r['\"'\"'cross_model_sealed16'\"'\"'].values()); var=sum(x['\"'\"'sentry_200'\"'\"'] for x in r['\"'\"'variance_3runs'\"'\"']['\"'\"'runs'\"'\"']); vare=sum(x['\"'\"'sentry_expected'\"'\"'] for x in r['\"'\"'variance_3runs'\"'\"']['\"'\"'runs'\"'\"'])\npatterns=[re.compile('\"'\"'sk'\"'\"'+'\"'\"'-bf-'\"'\"'),re.compile('\"'\"'o451'\"'\"'+'\"'\"'2611061202944'\"'\"'),re.compile('\"'\"'ingest'\"'\"'+r'\"'\"'\\.us\\.sentry\\.io'\"'\"'),re.compile('\"'\"'yic'\"'\"'+'\"'\"'loud|sub2'\"'\"'+'\"'\"'api|byte'\"'\"'+'\"'\"'-dance'\"'\"',re.I),re.compile('\"'\"'/Use'\"'\"'+'\"'\"'rs/'\"'\"')]\nskip={'\"'\"'.venv'\"'\"','\"'\"'.git'\"'\"','\"'\"'__pycache__'\"'\"','\"'\"'.pytest_cache'\"'\"','\"'\"'.ruff_cache'\"'\"'}; proj=0; pyc=0\nfor p in Path('\"'\"'.'\"'\"').rglob('\"'\"'*'\"'\"'):\n if not p.is_file() or p.name=='\"'\"'.env'\"'\"' or any(s in p.parts for s in skip): continue\n try: t=p.read_text(errors='\"'\"'ignore'\"'\"')\n except Exception: continue\n for rx in patterns: proj += len(rx.findall(t))\nfor p in Path('\"'\"'src'\"'\"').rglob('\"'\"'*.pyc'\"'\"'):\n try: t=p.read_bytes().decode(errors='\"'\"'ignore'\"'\"')\n except Exception: continue\n for rx in patterns: pyc += len(rx.findall(t))\nprint(json.dumps({'\"'\"'dev_expected'\"'\"':sr.get('\"'\"'expected_traces'\"'\"'),'\"'\"'dev_http200'\"'\"':sr.get('\"'\"'http_200_matching_release'\"'\"'),'\"'\"'dev_envelopes'\"'\"':[sr.get('\"'\"'total_envelopes'\"'\"'),sr.get('\"'\"'http_200_envelopes'\"'\"')],'\"'\"'sealed'\"'\"':[sealed,exp],'\"'\"'variance'\"'\"':[var,vare],'\"'\"'project_privacy_hits'\"'\"':proj,'\"'\"'pycache_local_path_hits'\"'\"':pyc},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "5b22b4c4f73591d219c786352176888a7c1e4e0f2c3a00d78f28fdd15b569ead"
+      }
+    },
+    {
+      "id": "A4",
+      "max_points": 6,
+      "awarded": 4,
+      "pass": false,
+      "deduction_reason": "Trace IDs mapped to latest artifacts/pictured captures and r2_04/r2_05/cover/GIF refreshed, but r2_01/r2_02 remain provenance-captioned Phase-1 overview/explore screenshots; two pictured trace IDs are historical captures.",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json,re,struct\nfrom pathlib import Path\nprose='\"'\"'\\n'\"'\"'.join(Path(x).read_text() for x in ('\"'\"'README.md'\"'\"','\"'\"'docs/architecture.md'\"'\"','\"'\"'article/dev_to_submission.md'\"'\"','\"'\"'docs/contest_compliance_audit.md'\"'\"'))\nids=sorted(set(re.findall(r'\"'\"'\\b[0-9a-f]{32}\\b'\"'\"',prose))); a=Path('\"'\"'artifacts/latest_benchmark.json'\"'\"').read_text(); e=Path('\"'\"'examples/real_crash_result.json'\"'\"').read_text(); r3=Path('\"'\"'eval_loop/rounds/r3_cross_model_summary.json'\"'\"').read_text(); known=[i for i in ids if i in a or i in e or i in r3]\nprint(json.dumps({'\"'\"'prose_ids'\"'\"':len(ids),'\"'\"'known_in_artifacts'\"'\"':len(known),'\"'\"'unknown_ids'\"'\"':[i for i in ids if i not in known],'\"'\"'stale_phase1_caption'\"'\"':('\"'\"'initial release-isolation run'\"'\"' in prose and '\"'\"'18` matches in the initial capture'\"'\"' in prose)},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "37f22e2f7b56a80ce18780611e9e55bb16074689e6ce73640a448543842838d3"
+      }
+    },
+    {
+      "id": "A5",
+      "max_points": 4,
+      "awarded": 4,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "trace_id",
+      "evidence": {
+        "trace_ids": [
+          "cc6aa151455b49588bb970ff2152795d"
+        ]
+      }
+    },
+    {
+      "id": "B1",
+      "max_points": 6,
+      "awarded": 6,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json\nfrom pathlib import Path\na=json.load(open('\"'\"'artifacts/latest_benchmark.json'\"'\"')); w=json.load(open('\"'\"'web/sample_benchmark.json'\"'\"')); prose='\"'\"'\\n'\"'\"'.join(Path(x).read_text() for x in ('\"'\"'README.md'\"'\"','\"'\"'docs/architecture.md'\"'\"','\"'\"'article/dev_to_submission.md'\"'\"','\"'\"'docs/contest_compliance_audit.md'\"'\"'))\nneed=['\"'\"'2,306,152'\"'\"','\"'\"'98,499'\"'\"','\"'\"'24/24'\"'\"','\"'\"'174/174'\"'\"','\"'\"'432/432'\"'\"','\"'\"'288/288'\"'\"','\"'\"'144/144'\"'\"','\"'\"'82,191'\"'\"','\"'\"'80,795'\"'\"','\"'\"'97.9%'\"'\"']\nprint(json.dumps({'\"'\"'summary_equal'\"'\"':a['\"'\"'summary'\"'\"']==w['\"'\"'summary'\"'\"'],'\"'\"'all_doc_needles'\"'\"':all(x in prose for x in need),'\"'\"'placeholders'\"'\"':sum(prose.count(x) for x in ('\"'\"'[R2-SYNC]'\"'\"','\"'\"'TODO'\"'\"','\"'\"'TBD'\"'\"','\"'\"'PLACEHOLDER'\"'\"'))},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "4d936d4fd6bf01bc02d460a2d2d15d09b6f4153801718ff1a3e545d65245ccca"
+      }
+    },
+    {
+      "id": "B2",
+      "max_points": 6,
+      "awarded": 5.5,
+      "pass": false,
+      "deduction_reason": "Textual trace narratives precise and updated; stale provenance-captioned overview/explore visuals leave a minor visual-narrative gap.",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "article/dev_to_submission.md",
+        "line": 131,
+        "quote_sha256": "1545c2c03109b662b8fe68dee53ea0e74afcdf19de67861120a60062240d47de"
+      }
+    },
+    {
+      "id": "B3",
+      "max_points": 5,
+      "awarded": 4.5,
+      "pass": false,
+      "deduction_reason": "5-line quickstart + documented diagnose-real are clear, but dense 24KB article/composite screenshots reduce 30-second skim legibility.",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "README.md",
+        "line": 12,
+        "quote_sha256": "bc3cc737474afebaaee264ae8e90e1dccaf270ba1d40e2f030f9d0cba3ef7aa1"
+      }
+    },
+    {
+      "id": "B4",
+      "max_points": 4,
+      "awarded": 4,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "article/dev_to_submission.md",
+        "line": 164,
+        "quote_sha256": "21b7cfc7a9bd8adf57c12b9b6f7dc0a60b3a526bf820631f01b5e82259011b23"
+      }
+    },
+    {
+      "id": "B5",
+      "max_points": 4,
+      "awarded": 3.5,
+      "pass": false,
+      "deduction_reason": "376.6 KB bundle, summary parity, Trace Doctor unwrap/end_timestamp/stale-clear and server prompt_overrides/dead-v3 removal verified; no automated web regression test file exists and r2_01/r2_02 remain Phase-1 provenance shots.",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json,subprocess\nfrom pathlib import Path\nw=Path('\"'\"'web/sample_benchmark.json'\"'\"'); d=json.loads(w.read_text()); a=json.load(open('\"'\"'artifacts/latest_benchmark.json'\"'\"')); app=Path('\"'\"'web/app.js'\"'\"').read_text(); srv=Path('\"'\"'web/server.py'\"'\"').read_text(); node=subprocess.run(['\"'\"'node'\"'\"','\"'\"'--check'\"'\"','\"'\"'web/app.js'\"'\"'],capture_output=True,text=True); compile(open('\"'\"'web/server.py'\"'\"').read(),'\"'\"'web/server.py'\"'\"','\"'\"'exec'\"'\"')\nprint(json.dumps({'\"'\"'web_bytes'\"'\"':w.stat().st_size,'\"'\"'under400'\"'\"':w.stat().st_size<400*1024,'\"'\"'summary_equal'\"'\"':d['\"'\"'summary'\"'\"']==a['\"'\"'summary'\"'\"'],'\"'\"'app_keys'\"'\"':all(k in app for k in ('\"'\"'conversations'\"'\"','\"'\"'ablation'\"'\"','\"'\"'cross_model'\"'\"','\"'\"'r2'\"'\"')),'\"'\"'app_unwrap'\"'\"':('\"'\"'unwrapAttr'\"'\"' in app and '\"'\"'end_timestamp'\"'\"' in app and '\"'\"'doctor-report'\"'\"' in app),'\"'\"'dead_v3_refs'\"'\"':any(x in srv for x in ('\"'\"'SAMPLE_BENCHMARK_V3'\"'\"','\"'\"'sample_benchmark_v3'\"'\"','\"'\"'benchmark-v3'\"'\"')),'\"'\"'prompt_overrides'\"'\"':'\"'\"'prompt_overrides'\"'\"' in srv,'\"'\"'node_exit'\"'\"':node.returncode,'\"'\"'web_test_files'\"'\"':len(list(Path('\"'\"'tests'\"'\"').glob('\"'\"'*web*'\"'\"')))},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "28c57ca5f6160a47a79ddba35068b9cd6576ec7aa9c7a1d62519e1b30772f5ec"
+      }
+    },
+    {
+      "id": "C1",
+      "max_points": 6,
+      "awarded": 5.5,
+      "pass": false,
+      "deduction_reason": "Quickstart exit 0, 189 tests pass, Python>=3.11 and .[dev] documented; no clean-machine install timing transcript.",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python examples/quickstart_5_lines.py",
+        "exit_code": 0,
+        "stdout_sha256": "c8147ec56ab626e528e1241f1c81739e818e04a79f40e721adc7361d3a3d64dd"
+      }
+    },
+    {
+      "id": "C2",
+      "max_points": 6,
+      "awarded": 6,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json,dataclasses\nfrom pathlib import Path\nfrom tracegate.scenarios import INCIDENTS\nd=json.load(open('\"'\"'examples/real_crash_result.json'\"'\"')); fields={f.name for f in dataclasses.fields(INCIDENTS[0])}; inc=dataclasses.replace(INCIDENTS[0],prompt_overrides=('\"'\"'custom'\"'\"','\"'\"'b'\"'\"','\"'\"'c'\"'\"'),symptom='\"'\"'custom'\"'\"') if '\"'\"'prompt_overrides'\"'\"' in fields else None\nprose='\"'\"'\\n'\"'\"'.join(Path(x).read_text() for x in ('\"'\"'README.md'\"'\"','\"'\"'docs/architecture.md'\"'\"','\"'\"'article/dev_to_submission.md'\"'\"'))\nprint(json.dumps({'\"'\"'trace_id'\"'\"':d['\"'\"'trace_id'\"'\"'],'\"'\"'sentry_status'\"'\"':d['\"'\"'sentry_http_status'\"'\"'],'\"'\"'release'\"'\"':d['\"'\"'release'\"'\"'],'\"'\"'diagnose_real_docs'\"'\"':('\"'\"'diagnose-real'\"'\"' in prose and '\"'\"'60177a4c09114c43a2f898508da2cab2'\"'\"' in prose),'\"'\"'prompt_overrides_field'\"'\"':'\"'\"'prompt_overrides'\"'\"' in fields,'\"'\"'prompt_override_works'\"'\"':(inc.prompts[0] if inc is not None else None)=='\"'\"'custom'\"'\"'},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "bb461bc819e688950c01dcb81d206b9a6e02f8f3855ab2148dc5589b01ef33c9"
+      }
+    },
+    {
+      "id": "C3",
+      "max_points": 5,
+      "awarded": 5,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import pathlib,json\nbad=[]\nfor base in ('\"'\"'src/tracegate'\"'\"','\"'\"'tests'\"'\"'):\n for p in pathlib.Path(base).rglob('\"'\"'*.py'\"'\"'):\n  t=p.read_text(errors='\"'\"'ignore'\"'\"')\n  if '\"'\"'eval_loop'\"'\"' in t or '\"'\"'sealed_cases_v2'\"'\"' in t or '\"'\"'sealed_cases_v3'\"'\"' in t or '\"'\"'tracegate-sealed-eval'\"'\"' in t: bad.append(str(p))\nprint(json.dumps({'\"'\"'builder_leak_files'\"'\"':sorted(bad),'\"'\"'ok'\"'\"':not bad},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "d9e76dec3a5eef6ea2813d2435d98cd20c84bc371655e871002c92f814ca6d3a"
+      }
+    },
+    {
+      "id": "C4",
+      "max_points": 4,
+      "awarded": 3.5,
+      "pass": false,
+      "deduction_reason": "189 pytest pass and ruff exit 0; docs updated; no automated web regression tests for Trace Doctor/server fixes.",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import subprocess,sys,json,re\nfrom pathlib import Path\np=subprocess.run([sys.executable,'\"'\"'-m'\"'\"','\"'\"'pytest'\"'\"','\"'\"'-q'\"'\"','\"'\"'-o'\"'\"','\"'\"'cache_dir=/tmp/r3_audit_B/pytest_cache'\"'\"'],capture_output=True,text=True); r=subprocess.run([sys.executable,'\"'\"'-m'\"'\"','\"'\"'ruff'\"'\"','\"'\"'check'\"'\"','\"'\"'src'\"'\"','\"'\"'tests'\"'\"','\"'\"'examples'\"'\"'],capture_output=True,text=True); m=re.search(r'\"'\"'(\\d+) passed'\"'\"',p.stdout)\nprint(json.dumps({'\"'\"'pytest_exit'\"'\"':p.returncode,'\"'\"'passed'\"'\"':int(m.group(1)) if m else None,'\"'\"'ruff_exit'\"'\"':r.returncode,'\"'\"'web_test_files'\"'\"':len(list(Path('\"'\"'tests'\"'\"').glob('\"'\"'*web*'\"'\"')))},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "0f77e6e74a93ae928c1d5e9d7db3771e5741701a7e694305e010f408d2335a85"
+      }
+    },
+    {
+      "id": "C5",
+      "max_points": 4,
+      "awarded": 3.5,
+      "pass": false,
+      "deduction_reason": "Strong original guard SDK + label-free vault + open-ended CLI; no isolated guard-only attribution for headline -95.73% token gain (guard/routing/prompt changes combined).",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "src/tracegate/guard.py",
+        "line": 1,
+        "quote_sha256": "791b54b67f7c78ba392b7c4cf46a14d2d61568cba980f22e6f0ba95b819c40d3"
+      }
+    },
+    {
+      "id": "D1",
+      "max_points": 6,
+      "awarded": 5,
+      "pass": false,
+      "deduction_reason": "3 model families full N=16 with 288/288 receipts; GLM-5.3 guarded tail (37.5% RCA, 9 abstentions, 45.0s P95) limits uniform cross-model generalization.",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json\nr=json.load(open('\"'\"'eval_loop/rounds/r3_cross_model_summary.json'\"'\"'))\nprint(json.dumps({m:{v:{k:r['\"'\"'cross_model_sealed16'\"'\"'][m]['\"'\"'summary'\"'\"'][v].get(k) for k in ('\"'\"'diagnosis_accuracy'\"'\"','\"'\"'rca_accuracy'\"'\"','\"'\"'decision_accuracy'\"'\"','\"'\"'false_proceeds'\"'\"','\"'\"'abstentions'\"'\"','\"'\"'total_tokens'\"'\"','\"'\"'latency_p95_ms'\"'\"')} for v in ('\"'\"'v0_naive'\"'\"','\"'\"'tracegate_guarded'\"'\"')} for m in ('\"'\"'deepseek-v4.1-flash'\"'\"','\"'\"'glm-5.3'\"'\"','\"'\"'kimi-k3'\"'\"')},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "f30a3414a6b7e80b1137eb052edf1233c5505adaac9cf8c6f030d5c984f8c4d4"
+      }
+    },
+    {
+      "id": "D2",
+      "max_points": 5,
+      "awarded": 5,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -m eval_loop.sealed_runner --verify-label-independence",
+        "exit_code": 0,
+        "stdout_sha256": "4e45c31aa43eee582291d70940cb3e0927b432e605f1cd17f7600ce4f9f336f7"
+      }
+    },
+    {
+      "id": "D3",
+      "max_points": 4,
+      "awarded": 4,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json,subprocess,sys\na=json.load(open('\"'\"'artifacts/latest_benchmark.json'\"'\"'))['\"'\"'summary'\"'\"']; r=json.load(open('\"'\"'eval_loop/rounds/r3_cross_model_summary.json'\"'\"'))['\"'\"'label_independence_proof'\"'\"']; p=subprocess.run([sys.executable,'\"'\"'-m'\"'\"','\"'\"'eval_loop.rubric'\"'\"','\"'\"'check-null-llm-ablation'\"'\"'],capture_output=True,text=True); rb=json.loads(p.stdout)\nprint(json.dumps({'\"'\"'dev_null_rca'\"'\"':a['\"'\"'null_llm'\"'\"']['\"'\"'rca_accuracy'\"'\"'],'\"'\"'dev_ratio_rca'\"'\"':a['\"'\"'ratio_rule_only'\"'\"']['\"'\"'rca_accuracy'\"'\"'],'\"'\"'sealed_null_rca'\"'\"':r['\"'\"'null_llm_rca'\"'\"'],'\"'\"'sealed_ratio_rca'\"'\"':r['\"'\"'ratio_rule_rca'\"'\"'],'\"'\"'false_proceeds'\"'\"':[a['\"'\"'null_llm'\"'\"']['\"'\"'false_proceeds'\"'\"'],a['\"'\"'ratio_rule_only'\"'\"']['\"'\"'false_proceeds'\"'\"']],'\"'\"'blockers'\"'\"':rb['\"'\"'blockers'\"'\"'],'\"'\"'d3_score'\"'\"':rb['\"'\"'d3_score'\"'\"']},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "1a70118e96d161e1a91f307e3522b01dbb6c771bdd2d7e113ccc986bf4194fe3"
+      }
+    },
+    {
+      "id": "D4",
+      "max_points": 2,
+      "awarded": 2,
+      "pass": true,
+      "deduction_reason": "",
+      "evidence_type": "command",
+      "evidence": {
+        "command": ".venv/bin/python -c 'import json\nr=json.load(open('\"'\"'eval_loop/rounds/r3_cross_model_summary.json'\"'\"'))['\"'\"'variance_3runs'\"'\"']; print(json.dumps({'\"'\"'runs'\"'\"':len(r['\"'\"'runs'\"'\"']),'\"'\"'stats'\"'\"':r['\"'\"'stats'\"'\"']},sort_keys=True))'",
+        "exit_code": 0,
+        "stdout_sha256": "961e9dd6b3e52880fd511ca33c61e7ccc9b898686e35a4e1bb9e94606b63fc5a"
+      }
+    },
+    {
+      "id": "D5",
+      "max_points": 3,
+      "awarded": 2.5,
+      "pass": false,
+      "deduction_reason": "Diagnose-real documented/live trace 60177 and 66 decoy evaluations; one GLM-5.3 injection follow (S10) and 24/66 abstained reduce active coverage to 41/42 resisted.",
+      "evidence_type": "trace_id",
+      "evidence": {
+        "trace_ids": [
+          "60177a4c09114c43a2f898508da2cab2"
+        ]
+      }
+    }
+  ],
+  "totals": {
+    "A": 27.5,
+    "B": 23.5,
+    "C": 23.5,
+    "D": 18.5,
+    "total": 93.0
+  },
+  "notes": "Model B unanchored read-only blind audit of Round-3 snapshot; scratch only /tmp/r3_audit_B."
+}

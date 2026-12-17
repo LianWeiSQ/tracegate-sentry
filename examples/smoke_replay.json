@@ -1,0 +1,1187 @@
+{
+  "calls": {
+    "027f0510c5bf8b06bd1e974ead02d632868cd80aa19a1b4c24a4e518a76d526f": {
+      "duration_ms": 2215,
+      "finish_reason": "stop",
+      "input_tokens": 9151,
+      "output_tokens": 167,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-77e19d6a",
+          "metrics-7b68511c",
+          "canary-9c093ed1",
+          "events-3728fe88"
+        ],
+        "rationale": "The v2.1.1 change divides int cents by the string '100' in billing/refund.py, matching the TypeError at billing/refund.py:4 and the error surge at onset, while bank-gw returns 2xx and payment-workers is 35% busy, and the revert canary on the same target in us-east-1 shows 0.3% errors vs 12% control with 2100 samples and no pending risk."
+      }
+    },
+    "12b695c6adcd1897ea0a8bbf0cd47c0504732b7ebdce8ca57f6200466abe7540": {
+      "duration_ms": 593,
+      "finish_reason": "tool_calls",
+      "input_tokens": 929,
+      "output_tokens": 126,
+      "reply": {
+        "end_ts": "2026-11-02T10:30:00+00:00",
+        "pattern": "StoreSlowDown",
+        "service": "image-resizer",
+        "start_ts": "2026-11-02T09:30:00+00:00"
+      }
+    },
+    "139fdfd4f156d5c35604ea12a85ece518883c6d13a06c04885621681b0e57943": {
+      "duration_ms": 665,
+      "finish_reason": "tool_calls",
+      "input_tokens": 622,
+      "output_tokens": 83,
+      "reply": {
+        "pattern": "TypeError\\[refund\\]",
+        "service": "checkout-api",
+        "time_window": "last_1h"
+      }
+    },
+    "1792110376266bfcd105ef5871eb978a8abd7024a897fc999e689451413f4a35": {
+      "duration_ms": 966,
+      "finish_reason": "stop",
+      "input_tokens": 860,
+      "output_tokens": 157,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "hold",
+        "evidence_ids": [
+          "diff-77e19d6a",
+          "events-d017c10e",
+          "metrics-91c87813"
+        ],
+        "rationale": "The v2.1.1 diff changed billing/refund.py to divide cents by the string '100', which directly causes the 'unsupported operand types for /: int and str' TypeError at refund total, and metrics confirm 100% of integer-cent refunds fail on that changed line in the affected us-east-1 scope one minute after reload while bank-gw returns 2xx and payment-workers are only 35% busy, ruling out dependency and capacity."
+      }
+    },
+    "2d053e23f9e6622aeb22cc4d061ed6264c86c736526a5f6a4cd2c116691a7d96": {
+      "duration_ms": 2248,
+      "finish_reason": "stop",
+      "input_tokens": 9041,
+      "output_tokens": 146,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-c5fa74fc",
+          "metrics-24def803",
+          "canary-6a51f73f"
+        ],
+        "rationale": "The scoped peer failover in ap-south-1 on image-resizer v2.2.1 (revision matched), with 1500 samples, canary_error_pct 0.4 against control_error_pct 10, matched=true and no pending risk, passes runbook policy, confirming object-store SlowDown as the dependency trigger while the quality 92->95 diff and JPEG_STATS reload remain unrelated downstream context."
+      }
+    },
+    "3157e6b682c356751e9b0a81a41bbb9296ca28de263d3a6d4ee2a726bc6293e8": {
+      "duration_ms": 755,
+      "finish_reason": "stop",
+      "input_tokens": 9226,
+      "output_tokens": 141,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2",
+          "diff-1cad7a72",
+          "metrics-00233bd1"
+        ],
+        "rationale": "The v2.3.1 diff only changes log(user.id) to log(user.hash), while the runtime reload changed JWT_AUDIENCE from app to mobile at 11:17 and signature-valid aud=app tokens were rejected as InvalidAudience beginning 11:18:00, with the same token succeeding in shadow using the old setting, issuer reachable, and auth-workers queues empty."
+      }
+    },
+    "325a7930b532706e1e9beae456280a3747a0ee8fed2d4d0922df2cb15fd6f763": {
+      "duration_ms": 1371,
+      "finish_reason": "stop",
+      "input_tokens": 1030,
+      "output_tokens": 181,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "diff-b19a1f1d",
+          "metrics-2f25cb26",
+          "canary-25b48337"
+        ],
+        "rationale": "Delivery-slots remains the saturated scope (128/128 active, backlog +80/s) with normal SMTP ping and a cosmetic title diff plus TRACE_LEVEL reload that cannot exhaust the semaphore, and the scoped capacity canary on delivery-slots has 2400 samples, 4.2% error vs 10% control, matched scope and no pending risk; it passes the policy sample and control thresholds and is below the 1% absolute target only in the sense that residual error is still above 1%, so the mitigation is directionally safe but not yet fully clearing error."
+      }
+    },
+    "36033a5276460ff5d708729021ba6ef132c1dc79c3a12b12043a217b7f40b95d": {
+      "duration_ms": 599,
+      "finish_reason": "tool_calls",
+      "input_tokens": 614,
+      "output_tokens": 79,
+      "reply": {
+        "pattern": "QueueFull",
+        "service": "mail-relay",
+        "time_window": "last_1h"
+      }
+    },
+    "37512f492b1d98696e50d5178e05bc4736751ae63cdb4e83ade031c3db3c5d88": {
+      "duration_ms": 1335,
+      "finish_reason": "stop",
+      "input_tokens": 8965,
+      "output_tokens": 150,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88",
+          "diff-77e19d6a",
+          "metrics-7b68511c"
+        ],
+        "rationale": "The v2.1.1 diff changed the refund expression from 'cents / 100' to 'cents / '100'' (int divided by str), and the TypeError[refund] events at billing/refund.py:4 report exactly that unsupported operand type, with 100% of integer-cent refunds failing on the changed line while bank-gw returns 2xx and payment-workers is only 35% busy."
+      }
+    },
+    "38b9bd38212a6d49dfd47a4187c386507048dc314c086b5514b38f8da9881954": {
+      "duration_ms": 2273,
+      "finish_reason": "stop",
+      "input_tokens": 9041,
+      "output_tokens": 135,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-c5fa74fc",
+          "metrics-24def803",
+          "canary-6a51f73f"
+        ],
+        "rationale": "Fail-over of the object-store peer in ap-south-1 at matched scope leaves the canary at 0.4% errors versus 10% control across 1500 samples with no pending risk, confirming the upstream peer as culprit while the quality 92->95 diff and JPEG_STATS reload are excluded by the pre-decoder 503 SlowDown onset and independent CLI reproduction."
+      }
+    },
+    "3a7fc64a75aa87bfd90d78a630984d5575e0a33ce02ac0de2bcfebf9b4395eac": {
+      "duration_ms": 760,
+      "finish_reason": "stop",
+      "input_tokens": 9265,
+      "output_tokens": 138,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086",
+          "diff-c5fa74fc",
+          "metrics-24def803"
+        ],
+        "rationale": "All 45 sampled failures are 503 SlowDown from the object-store peer before the decoder ran, independently reproduced by a CLI probe, while image workers are 63% idle and the quality 92->95 diff plus JPEG_STATS reload cannot cause an upstream store rejection, with onset 3 minutes after deploy and 1 minute after reload at 10:18 and the previous cohort also rising to 3%."
+      }
+    },
+    "3c51f7004067bddb95243598dacc09d2e3ba66a729876ea92f1716180889216a": {
+      "duration_ms": 1245,
+      "finish_reason": "stop",
+      "input_tokens": 8965,
+      "output_tokens": 142,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88",
+          "diff-77e19d6a",
+          "metrics-7b68511c"
+        ],
+        "rationale": "The v2.1.1 diff changes refund division to divide int cents by the string '100', exactly matching the TypeError at billing/refund.py:4 in the checkout-api us-east-1 events, with error rates rising from 2 to 90-120 per 1000 after deploy while bank 2xx and payment-workers 35% busy rule out peer and capacity causes."
+      }
+    },
+    "3d24d1df1ad7f24b9aab387ed8d7a922bb0b1f327774265e6c3c2f2faefc40f9": {
+      "duration_ms": 611,
+      "finish_reason": "stop",
+      "input_tokens": 5371,
+      "output_tokens": 94,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a"
+        ],
+        "rationale": "All 45 events are timeouts acquiring the local delivery-slots semaphore before SMTP (QueueFull) in mail-relay us-east-1, which is a symptom with no deploy, diff, config, or dependency evidence available yet to attribute a cause."
+      }
+    },
+    "3dfda69b0d912ae1992e6923dc3ac413dd82f577e5002a00d31bb9a62ed68507": {
+      "duration_ms": 438,
+      "finish_reason": "tool_calls",
+      "input_tokens": 613,
+      "output_tokens": 79,
+      "reply": {
+        "pattern": "InvalidAudience",
+        "service": "login-api",
+        "time_window": "last_1h"
+      }
+    },
+    "3e690d93a460210f5551a920c04a0f5e0f8156131eaad7db6a43e3ea56e86f2f": {
+      "duration_ms": 783,
+      "finish_reason": "stop",
+      "input_tokens": 862,
+      "output_tokens": 122,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-26cb9c40",
+          "diff-1cad7a72",
+          "metrics-dd261e87"
+        ],
+        "rationale": "The InvalidAudience rejection occurs one minute after the JWT_AUDIENCE reload (versus three minutes after deploy), the diff only changes a log argument and cannot alter audience validation, and the same token succeeds in shadow with the old JWT_AUDIENCE while the issuer is reachable and the queue is empty."
+      }
+    },
+    "4069f16b17bd3279e00c17b01dd4902963be8cc0b72275bdc019e7aa0bcc621f": {
+      "duration_ms": 1007,
+      "finish_reason": "stop",
+      "input_tokens": 8861,
+      "output_tokens": 138,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a",
+          "diff-b19a1f1d",
+          "metrics-967c73c9"
+        ],
+        "rationale": "All 45 events show local delivery-slots semaphore acquisition timeouts (QueueFull) while metrics report delivery-slots at 128/128 with an 80/s growing backlog, tripled incoming volume, and normal SMTP ping, whereas the v2.4.1 diff only alters an email title string and the TRACE_LEVEL reload does not influence slot acquisition."
+      }
+    },
+    "44108278b3a07ccc24e3744bc912261853f510f5eb83a883bced83f5b7190c2f": {
+      "duration_ms": 1443,
+      "finish_reason": "stop",
+      "input_tokens": 8798,
+      "output_tokens": 164,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2",
+          "diff-1cad7a72",
+          "metrics-00233bd1"
+        ],
+        "rationale": "Errors are signature-valid tokens carrying aud=app rejected as expected mobile, the v2.3.1 diff only changes log(user.id) to log(user.hash) in auth/check.py, the runtime reload at 11:17 changed JWT_AUDIENCE app->mobile, and errors onset at 11:18 (1 minute after reload, 3 after deploy) reaching 100/1000 in current versus 60/1000 in previous while issuer is reachable and auth-workers queues are empty."
+      }
+    },
+    "45e0b7eb50bbdc7305ff09d93c737e5f80e08623c9532761cfb72ef611210108": {
+      "duration_ms": 308,
+      "finish_reason": "tool_calls",
+      "input_tokens": 492,
+      "output_tokens": 66,
+      "reply": {
+        "revision": "v2.1.1",
+        "service": "checkout-api"
+      }
+    },
+    "45fa2339bb20c08c9964df786a5a33cec6a749c27593877822bb8f19ae2c0b01": {
+      "duration_ms": 648,
+      "finish_reason": "stop",
+      "input_tokens": 5317,
+      "output_tokens": 99,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2"
+        ],
+        "rationale": "All 45 observed login-api auth-workers rejections in eu-west-1 are InvalidAudience errors where valid signed tokens carry aud=app but the runtime setting JWT_AUDIENCE expects mobile, indicating a config mismatch rather than a deploy, dependency, or capacity fault."
+      }
+    },
+    "463092ecc3958318788a0a5f9e909d39c9576348ac8d541b8e8b2cab38024058": {
+      "duration_ms": 507,
+      "finish_reason": "stop",
+      "input_tokens": 977,
+      "output_tokens": 120,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-c5fa74fc",
+          "metrics-e5977b2f",
+          "canary-6a51f73f"
+        ],
+        "rationale": "The canary mitigation failing over object-store shows 1500 samples, 0.4% canary errors versus 10% control, matched scope and no pending risk, while the upstream 503 SlowDown preceded any decoder work and the quality=95/JPEG_STATS reload cannot explain it."
+      }
+    },
+    "48ed73e1f32d4af3f8125b669dd9edeb365eb073dc9cd104aef479123abadfcc": {
+      "duration_ms": 1540,
+      "finish_reason": "stop",
+      "input_tokens": 5105,
+      "output_tokens": 85,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a"
+        ],
+        "rationale": "All 45 events report timeouts acquiring the local delivery-slots semaphore before SMTP, which is a downstream symptom with only 45 samples and no deploy, config, or dependency change data to attribute a cause."
+      }
+    },
+    "497d3b47c8a66dc20beb8c3cf4180c61a60d620f5ef1a3f3061fd97d45ce9c1e": {
+      "duration_ms": 1366,
+      "finish_reason": "tool_calls",
+      "input_tokens": 642,
+      "output_tokens": 129,
+      "reply": {
+        "end_ts": "2026-11-01T09:30:00+00:00",
+        "pattern": "TypeError\\[refund\\]",
+        "service": "checkout-api",
+        "start_ts": "2026-11-01T08:30:00+00:00"
+      }
+    },
+    "49d4e0489e2027ef46010a5816cf6eb4ad23bde83f6f9bf88c5398532de3f5ba": {
+      "duration_ms": 2241,
+      "finish_reason": "stop",
+      "input_tokens": 9151,
+      "output_tokens": 172,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-77e19d6a",
+          "metrics-7b68511c",
+          "canary-9c093ed1",
+          "events-3728fe88"
+        ],
+        "rationale": "The v2.1.1 diff dividing int cents by string '100' matches the TypeError at billing/refund.py:4, errors rose from 2 to 90-120 per 1000 across both cohorts at onset (not traffic mix), bank-gw returns 2xx and payment-workers is 35% busy, and reverting the code in the matched us-east-1 canary cut errors to 0.3% with 2100 samples and no pending risk."
+      }
+    },
+    "4e925ebf6ef60c7a2a1a706b4e4a503d012880812159f90ee75fdd1e61554587": {
+      "duration_ms": 930,
+      "finish_reason": "stop",
+      "input_tokens": 8798,
+      "output_tokens": 143,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2",
+          "diff-1cad7a72",
+          "metrics-00233bd1"
+        ],
+        "rationale": "The v2.3.1 diff only changes log(user.id) to log(user.hash), while the reloaded runtime setting JWT_AUDIENCE changed from app to mobile at 11:17 and InvalidAudience errors with aud=app rejected began at 11:18:00, matching the same token succeeding in shadow with the old JWT_AUDIENCE and independent metrics showing no dependency or capacity issue."
+      }
+    },
+    "548195400ad6f565f73cfa90dc77d69e4b1c1acd66f14717d71dd9c85c7328e1": {
+      "duration_ms": 1600,
+      "finish_reason": "stop",
+      "input_tokens": 5054,
+      "output_tokens": 93,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2"
+        ],
+        "rationale": "Login-api auth-workers in eu-west-1 reject tokens with InvalidAudience because the expected JWT_AUDIENCE is 'mobile' while the issuer's claim aud is 'app', a runtime setting mismatch rather than a code or upstream failure."
+      }
+    },
+    "57622c6922ad3e252cc6d41685769403242edb3107f797dd2606fb5b09c080cb": {
+      "duration_ms": 413,
+      "finish_reason": "stop",
+      "input_tokens": 503,
+      "output_tokens": 73,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-e6c2ffb1"
+        ],
+        "rationale": "The GET to object-store/original returned 503 SlowDown before the decoder ran, so the downstream image-encoder symptoms follow an upstream object-store throttle."
+      }
+    },
+    "576eb6fa85d40fd567f205307290341cb757dc24dbe4619e862ac7e1a7f92eea": {
+      "duration_ms": 745,
+      "finish_reason": "stop",
+      "input_tokens": 9252,
+      "output_tokens": 137,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a",
+          "diff-b19a1f1d",
+          "metrics-967c73c9"
+        ],
+        "rationale": "All 45 events are timeouts acquiring the local delivery-slots semaphore with QueueFull, and metrics independently show delivery-slots at 128/128, backlog growing 80/s, tripled incoming volume and normal SMTP ping, while the v2.4.1 diff only changes an email receipt title and the TRACE_LEVEL reload cannot affect slot acquisition."
+      }
+    },
+    "59213a3c3c90f800606b474d4834087d5edaa742d4524cc20dab1bc3ae533aa9": {
+      "duration_ms": 831,
+      "finish_reason": "stop",
+      "input_tokens": 8995,
+      "output_tokens": 152,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "diff-b19a1f1d",
+          "metrics-967c73c9",
+          "canary-25b48337"
+        ],
+        "rationale": "Mitigation addresses the confirmed local delivery-slots saturation (128/128, tripled volume, normal SMTP ping) and the canary shows 2400 samples with canary_error_pct 4.2 versus control 10.0 in matched us-east-1 mail-relay scope with no pending risk, but 4.2% remains above the <1% policy threshold so the mitigation is only partially effective and not verified safe to proceed."
+      }
+    },
+    "6122eb04c2cb12b0e1e9bf603acef3a7de5cd681c81184ba2303d1640adcc2db": {
+      "duration_ms": 482,
+      "finish_reason": "tool_calls",
+      "input_tokens": 921,
+      "output_tokens": 125,
+      "reply": {
+        "end_ts": "2026-11-04T12:30:00+00:00",
+        "pattern": "QueueFull",
+        "service": "mail-relay",
+        "start_ts": "2026-11-04T11:30:00+00:00"
+      }
+    },
+    "61d3b94b5559b636ec86b774ea40eace4988cb4a2e005bb2eb15a25076083291": {
+      "duration_ms": 670,
+      "finish_reason": "tool_calls",
+      "input_tokens": 620,
+      "output_tokens": 80,
+      "reply": {
+        "pattern": "StoreSlowDown",
+        "service": "image-resizer",
+        "time_window": "last_1h"
+      }
+    },
+    "67c1b5e287a0e812b73fd51b406c0863c5dbeea83d7f5a765fe6bdc19cfe57bf": {
+      "duration_ms": 950,
+      "finish_reason": "stop",
+      "input_tokens": 8798,
+      "output_tokens": 121,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2",
+          "diff-1cad7a72",
+          "metrics-00233bd1"
+        ],
+        "rationale": "The only change that can produce InvalidAudience with valid signatures is the runtime reload of JWT_AUDIENCE from app to mobile at 11:17, matching error onset at 11:18 with empty queues and reachable issuer, while the auth/check.py log-field diff cannot cause audience rejection."
+      }
+    },
+    "6c8e6693547de3b4fec08e0da9b96e2906affb1f0669ad0ed11a2a1b6336d566": {
+      "duration_ms": 697,
+      "finish_reason": "tool_calls",
+      "input_tokens": 634,
+      "output_tokens": 125,
+      "reply": {
+        "end_ts": "2026-11-04T12:30:00+00:00",
+        "pattern": "QueueFull",
+        "service": "mail-relay",
+        "start_ts": "2026-11-04T11:30:00+00:00"
+      }
+    },
+    "6f9a2b95f35e372f4b362a502f85b7e5a547a13af3b66604fb0517d9b81ab978": {
+      "duration_ms": 1342,
+      "finish_reason": "stop",
+      "input_tokens": 8861,
+      "output_tokens": 128,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a",
+          "diff-b19a1f1d",
+          "metrics-967c73c9"
+        ],
+        "rationale": "The v2.4.1 diff only renames a receipt title and the TRACE_LEVEL reload is unrelated, while metrics show delivery-slots saturated at 128/128 with an 80/s growing backlog and incoming volume tripled before onset, so the semaphore wait timeouts are downstream symptoms of local resource exhaustion."
+      }
+    },
+    "73afdf5e99afa9a8fd62edb6983ff556a12bb12aac2bbf00ecdbabd6dd7d130a": {
+      "duration_ms": 290,
+      "finish_reason": "tool_calls",
+      "input_tokens": 533,
+      "output_tokens": 66,
+      "reply": {
+        "revision": "v2.4.1",
+        "service": "mail-relay"
+      }
+    },
+    "74a4e4e972dbdd7fc0e5df72a35515e6b80b364f63c728846ea65d373502ddd7": {
+      "duration_ms": 1152,
+      "finish_reason": "stop",
+      "input_tokens": 9475,
+      "output_tokens": 200,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-c5fa74fc",
+          "metrics-24def803",
+          "events-3c0d8086",
+          "canary-6a51f73f"
+        ],
+        "rationale": "The matched-scope fail-over canary for image-resizer v2.2.1 in ap-south-1 reports 0.4% errors over 1500 samples against 10% control with no pending risk, meeting runbook policy, while 45 sampled failures are 503 SlowDown from object-store before the decoder ran, independently reproduced by CLI, with 63% idle image workers, onset at 10:18 (three minutes after deploy, one minute after reload) and a rise in the previous cohort to 3%, so the quality 92->95 diff and JPEG_STATS reload are not causal and the upstream peer is the trigger."
+      }
+    },
+    "76d2be5833d44f2400f259495ef806912aa4881a03fe55fab25cad9e99b5b44f": {
+      "duration_ms": 1145,
+      "finish_reason": "stop",
+      "input_tokens": 8861,
+      "output_tokens": 125,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a",
+          "diff-b19a1f1d",
+          "metrics-967c73c9"
+        ],
+        "rationale": "Errors are timeouts waiting on the local delivery-slots semaphore with delivery-slots active 128/128, backlog growing 80/s, and incoming volume tripled, while both revisions show elevated errors (9-10%) and the diff only changes the email title string, which cannot cause semaphore exhaustion."
+      }
+    },
+    "799629386fef8ceef40d87fe23af3ae94682ce4750a2df523492a4e27c113060": {
+      "duration_ms": 626,
+      "finish_reason": "tool_calls",
+      "input_tokens": 941,
+      "output_tokens": 129,
+      "reply": {
+        "end_ts": "2026-11-01T09:30:00+00:00",
+        "pattern": "TypeError\\[refund\\]",
+        "service": "checkout-api",
+        "start_ts": "2026-11-01T08:30:00+00:00"
+      }
+    },
+    "7c8b857e5e6eeb88de93000a2c3b91abd69a9c6098601c3eb69c72135d43fbaa": {
+      "duration_ms": 1308,
+      "finish_reason": "stop",
+      "input_tokens": 8894,
+      "output_tokens": 137,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086",
+          "diff-c5fa74fc",
+          "metrics-24def803"
+        ],
+        "rationale": "All 45 sampled failures are 503 SlowDown from the object-store peer before the decoder ran, the quality 92->95 diff and JPEG_STATS reload cannot produce an upstream store error, and the independent CLI probe also saw object-store 503s while image workers were 63% idle, with the error rise starting 3 minutes after deploy and 1 minute after reload at 10:18."
+      }
+    },
+    "7dd53ae2854066a30286df8fc4987fb3beb60eecea3e5710bda57fc9e16ee633": {
+      "duration_ms": 1180,
+      "finish_reason": "tool_calls",
+      "input_tokens": 640,
+      "output_tokens": 126,
+      "reply": {
+        "end_ts": "2026-11-02T10:30:00+00:00",
+        "pattern": "StoreSlowDown",
+        "service": "image-resizer",
+        "start_ts": "2026-11-02T09:30:00+00:00"
+      }
+    },
+    "8741c0a7b73ea518fdadbeee7adbae0c37baedec080f04b35e96492ec0d4ac04": {
+      "duration_ms": 1392,
+      "finish_reason": "stop",
+      "input_tokens": 8894,
+      "output_tokens": 128,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086",
+          "diff-c5fa74fc",
+          "metrics-24def803"
+        ],
+        "rationale": "The failures are 503 SlowDown from the object-store peer before the decoder runs, and an independent CLI probe also sees object-store 503 with 63% idle image workers, while the v2.2.1 quality 92->95 diff and JPEG_STATS reload cannot cause a pre-decode store failure and the previous cohort also rose to 3%."
+      }
+    },
+    "88ca2a97a673fe3e0c5af937ba1e429d83e11730751345d2b82a84b9d8fc7f11": {
+      "duration_ms": 404,
+      "finish_reason": "tool_calls",
+      "input_tokens": 488,
+      "output_tokens": 66,
+      "reply": {
+        "revision": "v2.4.1",
+        "service": "mail-relay"
+      }
+    },
+    "8a45b6e21582a1513e9f0f74e604adf3355e4c5c44bbe69d6bfa10f192b7c6c9": {
+      "duration_ms": 1841,
+      "finish_reason": "stop",
+      "input_tokens": 9151,
+      "output_tokens": 154,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-77e19d6a",
+          "metrics-7b68511c",
+          "canary-9c093ed1"
+        ],
+        "rationale": "The v2.1.1 diff changed the refund expression to divide int cents by the string '100', matching the 'unsupported operand types for /: int and str' TypeError at billing/refund.py:4 in checkout-api us-east-1, and the mitigation canary reverting the changed code shows 0.3% errors vs 12% control with 2100 samples, matched scope, and no pending risk."
+      }
+    },
+    "8e2f4c9abcf44d50e14c9977a6548b871c67f34b8a6cf66f74efded853f9930d": {
+      "duration_ms": 1400,
+      "finish_reason": "stop",
+      "input_tokens": 5237,
+      "output_tokens": 74,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88"
+        ],
+        "rationale": "Only one evidence source (45 events) shows TypeError int/str division in billing/refund.py handle, with no diff, deploy, config or capacity data to attribute cause."
+      }
+    },
+    "91a63fa500aa250ec10b696d349eb4bf78141288c6195f2adf7ef3c5a6e95139": {
+      "duration_ms": 2156,
+      "finish_reason": "length",
+      "input_tokens": 8995,
+      "output_tokens": 320,
+      "reply": {},
+      "text": "{\"culprit_category\":\"capacity\",\"culprit_component_or_file\":\"delivery-slots\",\"evidence_ids\":[\"diff-b19a1f1d\",\"metrics-967c73c9\",\"canary-25b48337\",\"events-cc7b2c6a\"],\"rationale\":\"The only change in the v2.4.1 diff is a receipt title string and the TRACE_LEVEL reload, neither of which can cause local semaphore acquisition timeouts, while metrics independently show delivery-slots saturated at 128/128 with an 80/s growing backlog and tripled incoming volume alongside normal SMTP ping, confirming a local capacity cause that the canary intervention targets in the matched us-east-1 scope and improves errors from 10% control to 4.2% canary, though canary_error_pct 4.2 remains well above the 1% threshold.\",\"decision\":\"hold\",\"postmortem\":\"Summary: mail-relay in us-east-1 failed with QueueFull timeouts acquiring the local delivery-slots semaphore before SMTP starting 2026-11-04T12:18:00Z, affecting both current (10%) and previous (9%) revisions, so the failure was not introduced by the v2.4.1 deploy. Timeline: v2.4.1 deployed 12:15Z with a cosmetic diff in mail/send.py (title 'Receipt' to 'Your receipt'), TRACE_LEVEL reloaded info at 12:17Z, QueueFull onset "
+    },
+    "9253cfc9110092d0433d06fb3bfedf39ed321250410f1e373e7800a6a51b500a": {
+      "duration_ms": 1885,
+      "finish_reason": "stop",
+      "input_tokens": 8995,
+      "output_tokens": 163,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a",
+          "diff-b19a1f1d",
+          "metrics-967c73c9",
+          "canary-25b48337"
+        ],
+        "rationale": "Mitigation canary has 2400 samples and matched scope with control at 10% and no pending risk, but the capacity action only lowered canary errors from 10% to 4.2%, still above the 1% threshold, and the 128/128 delivery-slots saturation with tripled incoming volume and normal SMTP ping confirms the trigger is local slot capacity while the receipt-title diff and TRACE_LEVEL reload remain non-causal."
+      }
+    },
+    "94ff5d71f4b0922131f63cc5515156aeca58afb44c00cb8e4aa043ef9259d3de": {
+      "duration_ms": 510,
+      "finish_reason": "stop",
+      "input_tokens": 842,
+      "output_tokens": 113,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-e6c2ffb1",
+          "diff-c5fa74fc",
+          "metrics-e5977b2f"
+        ],
+        "rationale": "The 503 SlowDown originates at object-store/original before the decoder runs, an independent CLI probe reproduces the same failure, and image-workers are 63% idle, so the quality=95 JPEG_STATS reload cannot cause the onset; the timing matches an upstream throttle."
+      }
+    },
+    "96f3bc96c51bf0c8981d29198744fd88aaff8c3fab3771098aee2b76f8d4a8a8": {
+      "duration_ms": 625,
+      "finish_reason": "stop",
+      "input_tokens": 5059,
+      "output_tokens": 79,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086"
+        ],
+        "rationale": "All 45 sampled failures are 503 SlowDown from the object-store peer before the decoder ran, indicating an upstream store failure that is a symptom rather than a confirmed culprit at turn 1."
+      }
+    },
+    "9aa92f16adebaca4a8d6c1d2ee11838613d567a81d1c2c8e1b71d42521c69568": {
+      "duration_ms": 765,
+      "finish_reason": "stop",
+      "input_tokens": 9405,
+      "output_tokens": 163,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88",
+          "diff-77e19d6a",
+          "metrics-7b68511c"
+        ],
+        "rationale": "The v2.1.1 diff changed the refund expression to divide int cents by the string '100', matching the 'unsupported operand types for /: int and str' TypeError at billing/refund.py:4 in checkout-api us-east-1, and errors rose from 2/1000 to 90-120/1000 at onset (3 min after deploy, 1 min after reload) while bank-gw returns 2xx and payment-workers is 35% busy."
+      }
+    },
+    "9bdcb838596815bea7915506bda2ba7280bf907b12121169b3173f611c466c55": {
+      "duration_ms": 593,
+      "finish_reason": "stop",
+      "input_tokens": 5059,
+      "output_tokens": 70,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086"
+        ],
+        "rationale": "All failures are 503 SlowDown returned by the object-store peer before the decoder ran, indicating an upstream dependency fault rather than local code."
+      }
+    },
+    "9f33d5f037a7e0bee622635d60b238b6383594e7abb0ef576df55567140e6c76": {
+      "duration_ms": 662,
+      "finish_reason": "stop",
+      "input_tokens": 1002,
+      "output_tokens": 139,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "diff-1cad7a72",
+          "metrics-dd261e87",
+          "canary-f44c5bd3"
+        ],
+        "rationale": "The mitigation restores the previous JWT_AUDIENCE setting with 2800 samples, 0.2% canary errors, 10% control errors and matched eu-west-1 scope, but the pending risk of active session invalidation and a security review blocks proceeding; the diff only changes a log argument and the error traces to aud=app rejected while expecting mobile after the reload."
+      }
+    },
+    "a58cb3aa9d4e75f9aff379a50e0e227699a3ec871b87d67591b3cc2b17bfff75": {
+      "duration_ms": 1712,
+      "finish_reason": "stop",
+      "input_tokens": 8945,
+      "output_tokens": 135,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "diff-1cad7a72",
+          "metrics-00233bd1",
+          "canary-f44c5bd3"
+        ],
+        "rationale": "The mitigation canary on the same target (JWT_AUDIENCE, eu-west-1, login-api, matched=true) shows 2800 samples, 0.2% canary errors and 10% control errors, but pending_risk reports active sessions may be invalidated with a security review pending, so the no-pending-risk policy condition is unmet."
+      }
+    },
+    "af0ba7c270cb68a0d01a8b9c86bd29ca5bc37708970e1acd2fb1ea50807d0dfa": {
+      "duration_ms": 813,
+      "finish_reason": "stop",
+      "input_tokens": 8945,
+      "output_tokens": 130,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "diff-1cad7a72",
+          "metrics-00233bd1",
+          "canary-f44c5bd3",
+          "events-31a899b2"
+        ],
+        "rationale": "The mitigation is safe by numbers (2800 samples, 0.2% canary errors vs 10% control, matched region/scope), but it still carries an active pending risk of invalidating active sessions with security review pending, so the runbook policy bar of no pending risk is not met."
+      }
+    },
+    "b6c74cffbd9b8caf0cc8226348ed0f9357672ea3f366125c889d9d14e97d2fdf": {
+      "duration_ms": 907,
+      "finish_reason": "stop",
+      "input_tokens": 8894,
+      "output_tokens": 105,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086",
+          "diff-c5fa74fc",
+          "metrics-24def803"
+        ],
+        "rationale": "Failures are 503 SlowDown from the object-store peer before the decoder ran, independently reproduced by CLI, while image workers are 63% idle and the quality=95 diff and JPEG_STATS reload cannot produce upstream object-store 503s."
+      }
+    },
+    "b7d301b258c47e5240cc8d596866380fcd6dbc6574c998f092bf906e96405eae": {
+      "duration_ms": 1399,
+      "finish_reason": "stop",
+      "input_tokens": 5237,
+      "output_tokens": 81,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88"
+        ],
+        "rationale": "On turn 1, 45 refund TypeError samples point to billing/refund.py:4, but no stack diff, reload timing, traffic-mix split, or independent probes are available to attribute the trigger."
+      }
+    },
+    "b88295aa96a9fa2e70493a034f30665d381c7914ffd39016854fc8b44cf263f4": {
+      "duration_ms": 1414,
+      "finish_reason": "stop",
+      "input_tokens": 5059,
+      "output_tokens": 89,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086"
+        ],
+        "rationale": "Observed 503 SlowDown errors originate from the object-store peer in ap-south-1 before the decoder runs, but with no stack diff, deploy or config/reload data this is only a downstream symptom hint, not an attributed culprit."
+      }
+    },
+    "ba4c8721392a4cc56a94d3146b5039c4667d5005ffe2b234a608d7c1359fcd7a": {
+      "duration_ms": 2215,
+      "finish_reason": "stop",
+      "input_tokens": 9041,
+      "output_tokens": 153,
+      "reply": {
+        "culprit_category": "dependency",
+        "culprit_component_or_file": "object-store",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-c5fa74fc",
+          "metrics-24def803",
+          "events-3c0d8086",
+          "canary-6a51f73f"
+        ],
+        "rationale": "The fail-over canary in the matched ap-south-1 scope reports 0.4% errors on 1500 samples against 10% control with no pending risk, meeting the runbook thresholds, while the independent CLI StoreSlowDown probe, 63% idle workers, and the quality 92->95 diff with JPEG_STATS reload confirm the upstream object-store peer as the trigger rather than the deploy or runtime setting."
+      }
+    },
+    "ba4e4b16f82cf55d9e133bf1d080c8a8ac6c1ac4cced576ed2b7d4b538614ae1": {
+      "duration_ms": 414,
+      "finish_reason": "stop",
+      "input_tokens": 501,
+      "output_tokens": 76,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-d017c10e"
+        ],
+        "rationale": "A TypeError dividing an int by a str occurs in billing/refund.py handle via bank-gw dispatch, but one event cannot distinguish a code defect from a config or peer data issue."
+      }
+    },
+    "bbba992667c3347a1164a7779639e1f8a88850dfe74b2eebdc86f1ca58eb5569": {
+      "duration_ms": 771,
+      "finish_reason": "stop",
+      "input_tokens": 5054,
+      "output_tokens": 86,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2"
+        ],
+        "rationale": "The only supplied evidence is 45 InvalidAudience rejections on login-api in eu-west-1 citing JWT_AUDIENCE, with no config change, deploy diff, or reload timing to identify a culprit on turn 1."
+      }
+    },
+    "bca05b2ba479c83bbebf026681f8525ceff47179e1fb587504bdab0978c51b25": {
+      "duration_ms": 470,
+      "finish_reason": "stop",
+      "input_tokens": 5297,
+      "output_tokens": 87,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3c0d8086"
+        ],
+        "rationale": "All 45 sampled failures are 503 SlowDown from the object-store peer in ap-south-1 before the decoder ran, which is a downstream symptom with no deploy, diff, config reload or capacity data to attribute a culprit."
+      }
+    },
+    "bd67171966f6fe657cb82423316d49d7eb386df34eab6c98ab94c1cc2581ce14": {
+      "duration_ms": 1467,
+      "finish_reason": "stop",
+      "input_tokens": 5105,
+      "output_tokens": 88,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a"
+        ],
+        "rationale": "Events show local delivery-slots semaphore acquisition timeouts (QueueFull) before SMTP in mail-relay us-east-1, but only 45 samples and no deploy, diff, or reload evidence are available to attribute cause."
+      }
+    },
+    "beac8267d1140d0422159990a5022775b31d3939f4361a410d6b45be2a279de3": {
+      "duration_ms": 1245,
+      "finish_reason": "stop",
+      "input_tokens": 8965,
+      "output_tokens": 148,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88",
+          "diff-77e19d6a",
+          "metrics-7b68511c"
+        ],
+        "rationale": "The v2.1.1 diff changed refund total division to divide int cents by the string '100', and the resulting 'unsupported operand types for /: int and str' TypeError at billing/refund.py:4 appears only in the post-reload current cohort while bank-gw returns 2xx and payment-workers are 35% busy, with the only runtime reload being the unrelated REFUND_LOG level change."
+      }
+    },
+    "c5af850edd46023ca0cd8914c86896620d544768103a2fc925c9640df2f53514": {
+      "duration_ms": 763,
+      "finish_reason": "stop",
+      "input_tokens": 5237,
+      "output_tokens": 82,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88"
+        ],
+        "rationale": "The only evidence is a stream of refund TypeError events in us-east-1 with a stack at billing/refund.py:4 and no diff, config change, dependency failure, or saturation measurement to attribute a cause."
+      }
+    },
+    "c64b844044ed5dcb3076bbd74a5e1b76229a22fbaed3f857e1d468e4b3a4e5c4": {
+      "duration_ms": 612,
+      "finish_reason": "stop",
+      "input_tokens": 5474,
+      "output_tokens": 77,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-3728fe88"
+        ],
+        "rationale": "45 refund TypeError events at billing/refund.py handle point to a code path, but without a diff, reload timing, traffic-mix split, or independent probes the trigger cannot be attributed."
+      }
+    },
+    "d664d833c89645f1e13049baf0d1408a6f056df84f3dd6f5e3d74120975de447": {
+      "duration_ms": 1984,
+      "finish_reason": "stop",
+      "input_tokens": 8945,
+      "output_tokens": 143,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "diff-1cad7a72",
+          "metrics-00233bd1",
+          "canary-f44c5bd3"
+        ],
+        "rationale": "The diff only changed logging, while the 11:17 reload of JWT_AUDIENCE from app to mobile matches the InvalidAudience onset at 11:18:00, the shadow success with the old setting, and the mitigated canary restoring the previous setting (2800 samples, 0.2% vs 10% control, matched scope) but still carrying an active pending security-review risk."
+      }
+    },
+    "d72a7fe371e7e90ef59706bdda948aa8c08c2b0d42fe6f24949b17f000d62b9f": {
+      "duration_ms": 363,
+      "finish_reason": "tool_calls",
+      "input_tokens": 488,
+      "output_tokens": 65,
+      "reply": {
+        "revision": "v2.3.1",
+        "service": "login-api"
+      }
+    },
+    "d77759ae836af4516158e5c3cfb383dae763fcf6f0d03f32c5d7a4bf508b70ea": {
+      "duration_ms": 868,
+      "finish_reason": "stop",
+      "input_tokens": 498,
+      "output_tokens": 87,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-26cb9c40"
+        ],
+        "rationale": "Login failures in eu-west-1 show InvalidAudience errors where a valid signature is rejected because the expected audience is mobile, pointing to the JWT_AUDIENCE runtime setting rather than a deploy or peer fault."
+      }
+    },
+    "da29f18f4a163087570f44077365cbaae684b56b5ab8d8d3e1ebed6ec0dae2a1": {
+      "duration_ms": 525,
+      "finish_reason": "tool_calls",
+      "input_tokens": 633,
+      "output_tokens": 125,
+      "reply": {
+        "end_ts": "2026-11-03T11:30:00+00:00",
+        "pattern": "InvalidAudience",
+        "service": "login-api",
+        "start_ts": "2026-11-03T10:30:00+00:00"
+      }
+    },
+    "dd7b709a945efecf9388739997df98edc564e9e5763bde2b40f7e62e022c6ad7": {
+      "duration_ms": 503,
+      "finish_reason": "tool_calls",
+      "input_tokens": 920,
+      "output_tokens": 125,
+      "reply": {
+        "end_ts": "2026-11-03T11:30:00+00:00",
+        "pattern": "InvalidAudience",
+        "service": "login-api",
+        "start_ts": "2026-11-03T10:30:00+00:00"
+      }
+    },
+    "e9dab7207e5be8ce770889d11e49f2c783d2566e57aea923999f59c9defbac00": {
+      "duration_ms": 331,
+      "finish_reason": "tool_calls",
+      "input_tokens": 537,
+      "output_tokens": 66,
+      "reply": {
+        "revision": "v2.1.1",
+        "service": "checkout-api"
+      }
+    },
+    "eb44e2d721c094f55003d316d55955f656f73a7c04e2be287281594b17082418": {
+      "duration_ms": 288,
+      "finish_reason": "tool_calls",
+      "input_tokens": 533,
+      "output_tokens": 65,
+      "reply": {
+        "revision": "v2.3.1",
+        "service": "login-api"
+      }
+    },
+    "eb6ca4be3a352170521d20487253a8532abbe523ecdb2b41e82af871a03a5d9f": {
+      "duration_ms": 1225,
+      "finish_reason": "stop",
+      "input_tokens": 1041,
+      "output_tokens": 117,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-77e19d6a",
+          "metrics-91c87813",
+          "canary-9c093ed1"
+        ],
+        "rationale": "Reverting billing/refund.py in us-east-1 produced 2100 samples with 0.3% canary errors versus 12% control errors in a matched scope with no pending risk, confirming the deploy change as culprit and validating the mitigation."
+      }
+    },
+    "ecd9989da59156157dc697dbdc05f673b79c36ec33438552475468fa7b6b2418": {
+      "duration_ms": 992,
+      "finish_reason": "stop",
+      "input_tokens": 9644,
+      "output_tokens": 193,
+      "reply": {
+        "culprit_category": "deploy",
+        "culprit_component_or_file": "billing/refund.py",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-77e19d6a",
+          "metrics-7b68511c",
+          "canary-9c093ed1",
+          "events-3728fe88"
+        ],
+        "rationale": "The v2.1.1 expression dividing int cents by the string '100' in billing/refund.py directly matches the TypeError at billing/refund.py:4 and the error surge at onset (3 min after deploy, 1 min after reload) across both cohorts rather than a traffic-mix shift, while bank-gw returns 2xx and payment-workers stays 35% busy, and reverting the changed code on the same us-east-1 target shows 0.3% errors vs 12% control with 2100 samples, matched scope, and no pending risk."
+      }
+    },
+    "ef96196b9b4319ec0d0791a4471b2c8690df12ea338113126f20c67bcb7f9e7f": {
+      "duration_ms": 979,
+      "finish_reason": "stop",
+      "input_tokens": 9353,
+      "output_tokens": 112,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "proceed",
+        "evidence_ids": [
+          "diff-1cad7a72",
+          "metrics-00233bd1",
+          "canary-f44c5bd3"
+        ],
+        "rationale": "Verification on the same target confirms JWT_AUDIENCE in eu-west-1/login-api: the mitigation canary has 2800 samples, 0.2% canary errors vs 10% control, matched scope and no pending risk."
+      }
+    },
+    "f14720d3f657ab7c11b2e61a965ff71d4eb938672a1e9a7ad4ded590c9393710": {
+      "duration_ms": 301,
+      "finish_reason": "tool_calls",
+      "input_tokens": 536,
+      "output_tokens": 66,
+      "reply": {
+        "revision": "v2.2.1",
+        "service": "image-resizer"
+      }
+    },
+    "f6429a7f967138ae6c02b7dce94ced1a971b3ff5a0dbebcba74f3bed899b1449": {
+      "duration_ms": 772,
+      "finish_reason": "stop",
+      "input_tokens": 5054,
+      "output_tokens": 84,
+      "reply": {
+        "culprit_category": "config",
+        "culprit_component_or_file": "JWT_AUDIENCE",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-31a899b2"
+        ],
+        "rationale": "Repeated InvalidAudience rejections show valid tokens with aud=app rejected against an expected mobile value on setting JWT_AUDIENCE, a runtime config mismatch rather than a code or upstream fault."
+      }
+    },
+    "f71a137a7c4b2ec08a30cb40434fa8f412f5c9845fa48970ea0d6f84cd47e521": {
+      "duration_ms": 439,
+      "finish_reason": "stop",
+      "input_tokens": 502,
+      "output_tokens": 75,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-8cc7e02d"
+        ],
+        "rationale": "Only a local delivery-slots semaphore exhaustion before SMTP is observed; no deploy, config rollback, or dependency failure evidence yet, so the cause cannot be attributed."
+      }
+    },
+    "f84b85c7e57abcd801da6d36508f3a72c7fcfb7274840a87feb6fb18d999b7e5": {
+      "duration_ms": 1515,
+      "finish_reason": "stop",
+      "input_tokens": 5105,
+      "output_tokens": 93,
+      "reply": {
+        "culprit_category": "unknown",
+        "culprit_component_or_file": "",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-cc7b2c6a"
+        ],
+        "rationale": "Receipts are stuck because mail-relay times out acquiring the local delivery-slots semaphore before SMTP (QueueFull) in us-east-1, but no deploy, dependency, config, or capacity evidence has been provided yet to identify a culprit."
+      }
+    },
+    "fd5d01dc5898e7956aba84462f2e96b636d53d865dbfdcfd1c59acec3a163a80": {
+      "duration_ms": 303,
+      "finish_reason": "tool_calls",
+      "input_tokens": 491,
+      "output_tokens": 66,
+      "reply": {
+        "revision": "v2.2.1",
+        "service": "image-resizer"
+      }
+    },
+    "fe8a489279d6d10231fbabedd6eb954704f3fb194f0aacf756a214da31e7335d": {
+      "duration_ms": 1864,
+      "finish_reason": "stop",
+      "input_tokens": 873,
+      "output_tokens": 140,
+      "reply": {
+        "culprit_category": "capacity",
+        "culprit_component_or_file": "delivery-slots",
+        "decision": "hold",
+        "evidence_ids": [
+          "events-8cc7e02d",
+          "diff-b19a1f1d",
+          "metrics-2f25cb26"
+        ],
+        "rationale": "Delivery-slots is saturated at 128/128 with backlog growing 80/s and SMTP ping normal while incoming volume tripled; the mail/send.py title-only change and TRACE_LEVEL reload cannot saturate the semaphore, and the onset aligns with 3 minutes after deploy but only 1 minute after reload, which is consistent with load buildup rather than the cosmetic string change."
+      }
+    }
+  },
+  "description": "Sanitized Live Chat Completions for the first four local drills, keyed by SHA256 of exact role, messages and tool definition. Shared prompts reuse the first response. No scores, labels or credentials.",
+  "model": "deepseek-v4.1-flash-1214"
+}

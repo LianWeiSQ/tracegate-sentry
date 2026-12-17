@@ -1,0 +1,1384 @@
+{
+  "rubric_version": "tracegate-rubric-1.0",
+  "scorer": "gpt-6.3-astra",
+  "role": "Model C",
+  "round": 3,
+  "artifact_commit": "679cbbe6b39854f3499e782da46792b7224e5e4f",
+  "working_tree": "uncommitted snapshot, HEAD is base only",
+  "git_status_sha256": "603285201f2b51ac409c091b421af3f94016515b038e7ba5844c4c9230cf4e5b",
+  "sha256": {
+    "artifacts/latest_benchmark.json": "d047438c2a658ba1f580f0fb00090dd068de2abae6df66186668be48ef66ef39",
+    "eval_loop/rounds/r3_cross_model_summary.json": "5aca912ff5fdccea6a7f134efa724a5c123c7dde80987945ea88031b2d38f152",
+    "examples/real_crash_result.json": "788433d3504d3573cd1d671a946d07dbebd29a9dc838e12a773ea8f93f794748",
+    "web/sample_benchmark.json": "662d7115573b5a61c14afac3eb7cd8019c9f3df8860a2c3c92a8924cb08e674f",
+    "eval_loop/sealed_manifest.json": "532e77c168b977c20eebfe23317678ef2209df63c38eaedbab4f7dbd45936312",
+    "eval_loop/rubric.py": "434b4b26f5a4f9f9b71fc5fb62fc1445a1114cc1fd92428d9982e8d19f55215e",
+    "README.md": "41edaff385b9e3d472c3067cb50166d7f90d1aaac8cf846aa7b795fcf9f411d5",
+    "article/dev_to_submission.md": "838af428647be1c5ce04fb0c9c6915ee5f66dea88b9e6137a5e6a311a9f547ad",
+    "docs/architecture.md": "79eaf10fa72d734fddf3571612919484b257b9705fcad1563e1e263d882fcc8c",
+    "web/app.js": "6ffbc411416c6bc046272d12d74c7835bcb585d3520c0e12ff1731bf6d6cd029",
+    "web/server.py": "f2fedca154d68e83d2c2e72155576f17ca8c7ba1d93c47e71791a7827e959e39",
+    "eval_loop/m1_runner.py": "15bc9bd71a4c9a9874ab8ee13950a0674e9a6896347b2a511c0ece8c419387c8",
+    "eval_loop/sealed_runner.py": "befaa3a0ee0947ad0fa6000f8b5f816c90000c15d94dbe400301b5f72f2091f9",
+    "article/screenshots/00_cover_hero.png": "bbe00f9801c2dcb9fcb0dc74389c8efc8351cfcb32e1d2e3029c615f20410f2b",
+    "article/screenshots/00_interactive_tour.gif": "5a6ebd2ad7b75c594bc8e0621091bdec62723d0504884b7a731542d1ac2a25dc",
+    "article/screenshots/r2_01_agents_overview_annotated.png": "dd370d32b237b58fe948d13bb5da8bca6632aa46f5163229ce6771cf33ae6996",
+    "article/screenshots/r2_02_tools_errors_annotated.png": "dbca91335814ba65f21693aa87cdb5275a88316a3973ac2691c2986ef03ec418",
+    "article/screenshots/r2_03_waterfall_v0_broken_inc017.png": "af563f31f578fce26743213ea4aff449a2715f6b8d3534a1b57bd1f55e5b4bf4",
+    "article/screenshots/r2_04_waterfall_guarded_clean_inc017.png": "4a316ef907666ee33077486fca234e07e4df53f34ffa046ffd188ab690006cf9",
+    "article/screenshots/r2_05_rigor_matrix_and_trace_doctor.png": "c174ca8bae42a8c928bf435c9dd1538ccece68a0251a6a0566a8403316dd4fdc"
+  },
+  "totals": {
+    "A": 28.5,
+    "B": 22.0,
+    "C": 22.0,
+    "D": 18.0,
+    "total": 90.5
+  },
+  "checks": [
+    {
+      "id": "A1",
+      "dimension": "A",
+      "max_points": 8,
+      "name": "GenAI span tree + required attrs",
+      "awarded": 8.0,
+      "pass": true,
+      "notes": "逐条检查 144 个根、481 个 chat、360 个 tool 的父子关系、时间边界、属性、消息与用量。原生 SDK 3.1.0 本地传输也捕获到类型化属性。",
+      "deduction_reason": "",
+      "evidence_type": "trace_id",
+      "evidence": {
+        "trace_ids": [
+          "f70879c3bc5f487095ce3863dbe44778",
+          "9fe12c633e704d70b1d9faf1e8688961"
+        ]
+      },
+      "file_line_proofs": [
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 267,
+          "quote_sha256": "12b0ef43b0b13b9b52a6503da6c2456dfd0722f17c0570a0bb98e5dd8a723213"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 271,
+          "quote_sha256": "4bc8697a21dcf16c534da115eb6022ebe2b9f6e4572aa799378929ff7ae5b884"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 284,
+          "quote_sha256": "f7085ccd6c4c22f1d6f58095a14764ceacf4b03891ed70813e061f247044386e"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 287,
+          "quote_sha256": "627526ea1071f0b83dad7f6f00ddbbd6a71e2bf3ebf5d11705355b2a1a6d7977"
+        },
+        {
+          "file": "artifacts/latest_benchmark.json",
+          "line": 1,
+          "quote_sha256": "2025241f1fe214df381a547687566bdeb655cc705b18c3a157504e39da21627d"
+        }
+      ],
+      "related_trace_ids": [
+        "f70879c3bc5f487095ce3863dbe44778",
+        "9fe12c633e704d70b1d9faf1e8688961"
+      ]
+    },
+    {
+      "id": "A2",
+      "dimension": "A",
+      "max_points": 6,
+      "name": "Multi-turn conversation + release isolation",
+      "awarded": 6.0,
+      "pass": true,
+      "notes": "48 个在线会话各三轮，144 个独立 trace，release、conversation、agent 均贯穿所有子 span。本地交错捕获两种 release 各 3 个 envelope。",
+      "deduction_reason": "",
+      "evidence_type": "trace_id",
+      "evidence": {
+        "trace_ids": [
+          "718b81ccd8db4612ae364d45745caa58",
+          "f70879c3bc5f487095ce3863dbe44778",
+          "9fe12c633e704d70b1d9faf1e8688961"
+        ]
+      },
+      "file_line_proofs": [
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 244,
+          "quote_sha256": "fd04aa8fb87ed55a915f736b9b671cd5ac1ce5ea42d1a672a79621ab69173467"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 247,
+          "quote_sha256": "56836b04cd6c74ffa1f2c5f9b1f98628e5119ba8a17639bbe3e20363be5428df"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 249,
+          "quote_sha256": "666342646dcc55c2b9850e638869cd9bfaefd609ea433edbf6b832774c52fc60"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 254,
+          "quote_sha256": "fe67953175fd7f3d6f588101dd110baa4c8bac8e58d27cb868e30d49cbf5bfca"
+        },
+        {
+          "file": "artifacts/latest_benchmark.json",
+          "line": 1,
+          "quote_sha256": "2025241f1fe214df381a547687566bdeb655cc705b18c3a157504e39da21627d"
+        }
+      ],
+      "related_trace_ids": [
+        "718b81ccd8db4612ae364d45745caa58",
+        "f70879c3bc5f487095ce3863dbe44778",
+        "9fe12c633e704d70b1d9faf1e8688961"
+      ]
+    },
+    {
+      "id": "A3",
+      "dimension": "A",
+      "max_points": 6,
+      "name": "Sentry delivery + privacy proof",
+      "awarded": 5.0,
+      "pass": false,
+      "notes": "Dev 逐轮与分 release 回执一致。隐私扫描零命中，控制臂未冒充上传。",
+      "deduction_reason": "−0.5 article/dev_to_submission.md:96 写成逐 envelope 持久化，src/tracegate/telemetry.py:177 只保存汇总与逐 trace 结果，不能逐包复核。 −0.5 eval_loop/m1_runner.py:219,231 只比 release 与 HTTP 码，缺 Dev 的分包 span 数核对。重复实验也仅给三组 48 的计数。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "src/tracegate/telemetry.py",
+        "line": 169,
+        "quote_sha256": "c4ba57fcc75a0bdbdb76eccbc7b61982ace4d1b1bab2dde732753f8a35125d9f"
+      },
+      "file_line_proofs": [
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 169,
+          "quote_sha256": "c4ba57fcc75a0bdbdb76eccbc7b61982ace4d1b1bab2dde732753f8a35125d9f"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 173,
+          "quote_sha256": "6e0c40a694080cdd20726e2d30e69b424724583592c89270a20c6961570ae458"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 177,
+          "quote_sha256": "bef95f99f9c0a458362bed87009c3c6defdca2eb0c09581e98b30652136e6c0f"
+        },
+        {
+          "file": "src/tracegate/telemetry.py",
+          "line": 181,
+          "quote_sha256": "ab380a915c871740b3594830979f3eb8511a91120a0a161d7ac6ee2bea9a350f"
+        },
+        {
+          "file": "src/tracegate/cli.py",
+          "line": 190,
+          "quote_sha256": "6ed60b0f33d6c938f32136f264a312f0f39bca75bbd49c4f7c5741d20a746fad"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 96,
+          "quote_sha256": "aca165a6f2241ee4a54fb53e972c620267162321ea06c58f54edf7216b846e20"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 219,
+          "quote_sha256": "29fdd0f2c07cb549566fe58f4e7b076a5c7ee580c116b8d322eb615a7910a39c"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 231,
+          "quote_sha256": "a565b7cc6fa654a88b545a42fbbe9e5ce066f2026aa6c1af93f65169432a14c6"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 262,
+          "quote_sha256": "015737732f63e98f4f909e23a41c98e7ce6fcfb1267df331e1b89513fa560dfd"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 274,
+          "quote_sha256": "015737732f63e98f4f909e23a41c98e7ce6fcfb1267df331e1b89513fa560dfd"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 286,
+          "quote_sha256": "015737732f63e98f4f909e23a41c98e7ce6fcfb1267df331e1b89513fa560dfd"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "A4",
+      "dimension": "A",
+      "max_points": 6,
+      "name": "Causal waterfall claim-to-trace mapping",
+      "awarded": 5.5,
+      "pass": false,
+      "notes": "INC-017 两侧 trace 能定位报错、重试、工具压缩、路由改变。INC-004 展示保留诊断且停止放行。",
+      "deduction_reason": "−0.5 article/dev_to_submission.md:202 把全部工具改善归给 guard，src/tracegate/agents.py:251,264,269 同时改变 schema 和规划指令，未隔离各自贡献。",
+      "evidence_type": "trace_id",
+      "evidence": {
+        "trace_ids": [
+          "f70879c3bc5f487095ce3863dbe44778",
+          "9fe12c633e704d70b1d9faf1e8688961",
+          "718b81ccd8db4612ae364d45745caa58"
+        ]
+      },
+      "file_line_proofs": [
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 131,
+          "quote_sha256": "1545c2c03109b662b8fe68dee53ea0e74afcdf19de67861120a60062240d47de"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 132,
+          "quote_sha256": "00181ffd43127c37ea86e0bf2c5f78d14a4906acd61a812c3bbb543470690812"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 150,
+          "quote_sha256": "4516af4c825ec60a13bdd79f918b90b4f06b997007532afe20a6afc6926a70e5"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 156,
+          "quote_sha256": "3ec5ceb0351b018d3732ba5e180349d9b1a02baa7184a6e363e8f38e5ff88644"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 202,
+          "quote_sha256": "68640ade940c6bc5c31709bf8971274dd756e2b20c6192c091475998232e898a"
+        },
+        {
+          "file": "src/tracegate/agents.py",
+          "line": 251,
+          "quote_sha256": "87f0dd85a013c9c52aa58cf604c3f05794fbabf10265156408c3a1598b431291"
+        },
+        {
+          "file": "src/tracegate/agents.py",
+          "line": 264,
+          "quote_sha256": "a4a8ab7e1d6e5789f15eb1ee46011c4f8c2457a7d3aeaf9f3373980af0bbb71f"
+        },
+        {
+          "file": "src/tracegate/agents.py",
+          "line": 269,
+          "quote_sha256": "9019d07619eaa0859bac114aa5bfe134824e0f9f86d27167292598a508452198"
+        },
+        {
+          "file": "web/app.js",
+          "line": 738,
+          "quote_sha256": "8d6939bfa1efb02d5d650e39f781d276729e1619a9a6f1efba96e3c59ce2963e"
+        }
+      ],
+      "related_trace_ids": [
+        "f70879c3bc5f487095ce3863dbe44778",
+        "9fe12c633e704d70b1d9faf1e8688961",
+        "718b81ccd8db4612ae364d45745caa58"
+      ]
+    },
+    {
+      "id": "A5",
+      "dimension": "A",
+      "max_points": 4,
+      "name": "Live provider + live Sentry authenticity",
+      "awarded": 4.0,
+      "pass": true,
+      "notes": "Dev 标明 live、型号与逐调用 token，另有独立真实异常样例。归档 HTTP 状态和互异 ID 支持运行真实性，本轮无付费重跑。",
+      "deduction_reason": "",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "artifacts/latest_benchmark.json",
+        "line": 1,
+        "quote_sha256": "2025241f1fe214df381a547687566bdeb655cc705b18c3a157504e39da21627d"
+      },
+      "file_line_proofs": [
+        {
+          "file": "artifacts/latest_benchmark.json",
+          "line": 1,
+          "quote_sha256": "2025241f1fe214df381a547687566bdeb655cc705b18c3a157504e39da21627d"
+        },
+        {
+          "file": "src/tracegate/cli.py",
+          "line": 189,
+          "quote_sha256": "2132b4d5764af4bfe0ae28400050dfed9ecb7849088a770b65f77577a61e8d5d"
+        },
+        {
+          "file": "src/tracegate/cli.py",
+          "line": 190,
+          "quote_sha256": "6ed60b0f33d6c938f32136f264a312f0f39bca75bbd49c4f7c5741d20a746fad"
+        },
+        {
+          "file": "src/tracegate/cli.py",
+          "line": 191,
+          "quote_sha256": "35013770fb5c296a04e8d89ee98afc71f51896851f9254f401f92458de45c155"
+        },
+        {
+          "file": "examples/real_crash_result.json",
+          "line": 1,
+          "quote_sha256": "4ef772a3f838c3da7151057fc57e6ca93c3e8481c9ac6316a080edb660834219"
+        }
+      ],
+      "related_trace_ids": [
+        "60177a4c09114c43a2f898508da2cab2"
+      ]
+    },
+    {
+      "id": "B1",
+      "dimension": "B",
+      "max_points": 6,
+      "name": "All report metrics machine-recomputable",
+      "awarded": 5.0,
+      "pass": false,
+      "notes": "Dev 逐轮可重算。密封主矩阵可重算最终命中率、决策、总 token、分位数及注入计数。",
+      "deduction_reason": "−0.5 eval_loop/rounds/r3_cross_model_summary.json:393,2782 缺每行 broken tool、重试、输入输出拆分，字段清单还少四列，只能核对某些汇总。 −0.5 README.md:61 和 article/dev_to_submission.md:188 由舍入数相减，3/16 精确提升 18.75 个百分点。该文第 193 行的 432 是轮数，安全分母应另报 144 次最终决策。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/rounds/r3_cross_model_summary.json",
+        "line": 380,
+        "quote_sha256": "a419c1b2aa79e15fa36c3a2ba2159d48dd6a3d628572a1170f35f97a08644cc2"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 380,
+          "quote_sha256": "a419c1b2aa79e15fa36c3a2ba2159d48dd6a3d628572a1170f35f97a08644cc2"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 393,
+          "quote_sha256": "7f583975748520254e60109c9fe2b4d605ce8b22f4c2433c63ddfcecff1f4795"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 404,
+          "quote_sha256": "01107e10eaea4e8897b345699a31b4e32b8fecf281e149f0a61bf8f1c9345916"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 2782,
+          "quote_sha256": "02de68ec3a7e006fc54c300eb376daec4acf382072e2ce13ffd08912219f6f5f"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 188,
+          "quote_sha256": "d7781dfe51cd89383801c6eddcabf58c7abfeae8992973fab1c08cef4a2eb409"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 193,
+          "quote_sha256": "fef1b4dfa66d660b7b759d07cedbe9c5bb984b0037b13ff0d0fd72937bd9d7cf"
+        },
+        {
+          "file": "README.md",
+          "line": 61,
+          "quote_sha256": "b3a00eb7e3c8c902b25a2dd76a438e3edaaf204a3895dcd97dad41c33d652182"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "B2",
+      "dimension": "B",
+      "max_points": 6,
+      "name": "Exemplar trace causal narratives",
+      "awarded": 5.5,
+      "pass": false,
+      "notes": "旧图和新 trace 已逐一分开，496 指 fast 调用，1,845 与 1,132 是不同轮次样本的整轮输入。",
+      "deduction_reason": "−0.5 article/dev_to_submission.md:12 将约 36k 全算作原始 JSON。第 118 行实际统计一轮所有模型输入，包含上下文、重发和规划。",
+      "evidence_type": "trace_id",
+      "evidence": {
+        "trace_ids": [
+          "f70879c3bc5f487095ce3863dbe44778",
+          "9fe12c633e704d70b1d9faf1e8688961"
+        ]
+      },
+      "file_line_proofs": [
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 12,
+          "quote_sha256": "dbc6a24c801f7eac05c32efc6cc7e71baf6cf553054dd39f05bf8e04376bc890"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 118,
+          "quote_sha256": "a0576982b6fb4c8868d2031413ad1d7cd51d057da67974e1db8f4b4e326f00f7"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 126,
+          "quote_sha256": "125dfc24ca907b4f158a45c2242889c9cb3db02a35605df28f631afbce4a2aa7"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 131,
+          "quote_sha256": "1545c2c03109b662b8fe68dee53ea0e74afcdf19de67861120a60062240d47de"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 150,
+          "quote_sha256": "4516af4c825ec60a13bdd79f918b90b4f06b997007532afe20a6afc6926a70e5"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 156,
+          "quote_sha256": "3ec5ceb0351b018d3732ba5e180349d9b1a02baa7184a6e363e8f38e5ff88644"
+        }
+      ],
+      "related_trace_ids": [
+        "f70879c3bc5f487095ce3863dbe44778",
+        "9fe12c633e704d70b1d9faf1e8688961"
+      ]
+    },
+    {
+      "id": "B3",
+      "dimension": "B",
+      "max_points": 5,
+      "name": "30-second developer comprehension",
+      "awarded": 4.5,
+      "pass": false,
+      "notes": "封面、五帧演示与三幕导览能在短时间内呈现问题、改动和结果。",
+      "deduction_reason": "−0.5 article/dev_to_submission.md:146 的旧图包含 18 条及另一批次 24→0，左侧日期被裁。第 162 行长合图缩到文章栏宽后小字难读。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "article/dev_to_submission.md",
+        "line": 4,
+        "quote_sha256": "891a6a48f0ec2cdc10509ee2abf60ceb4d2793ca3d191de35b03f2d36e3bb2fa"
+      },
+      "file_line_proofs": [
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 4,
+          "quote_sha256": "891a6a48f0ec2cdc10509ee2abf60ceb4d2793ca3d191de35b03f2d36e3bb2fa"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 46,
+          "quote_sha256": "d130f60430b6e63d1e314da48321ee1b189410667c8db37a00558a41035c87f8"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 138,
+          "quote_sha256": "63be69ad8649f6d9823e87c4432472e50f1fb3ce2beb580ea5d57fae5d383497"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 144,
+          "quote_sha256": "80ca5cbf8fd23360ef49588a9bd1f557772e6645ab2d9fd13bbb61eca1694e2c"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 146,
+          "quote_sha256": "b36b85be7f1335882c7ed21a8f5aba2bab2cddf301745b4de20fb936f56e547e"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 162,
+          "quote_sha256": "1b3f1dcf1fb0827475e11934695cd8283cfc990cbb9a865d4ef2f23ae84000cb"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "B4",
+      "dimension": "B",
+      "max_points": 4,
+      "name": "Honest failure/limitation ledger",
+      "awarded": 4.0,
+      "pass": true,
+      "notes": "公开 GLM 错判、主动回答与弃答分母、残余重试、重复实验方差及编写场景的限制。INC-015 T1 可定位 guarded 的 838 重试 token。",
+      "deduction_reason": "",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "article/dev_to_submission.md",
+        "line": 193,
+        "quote_sha256": "fef1b4dfa66d660b7b759d07cedbe9c5bb984b0037b13ff0d0fd72937bd9d7cf"
+      },
+      "file_line_proofs": [
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 193,
+          "quote_sha256": "fef1b4dfa66d660b7b759d07cedbe9c5bb984b0037b13ff0d0fd72937bd9d7cf"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 195,
+          "quote_sha256": "11c3c5bc671a0b799473bbb0b5a7c673724f4190d9489bd7cefac3edf94e85f4"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 196,
+          "quote_sha256": "00888705c685d2625d987716d51c5600a90ff849de1117663770e13d1e0388f8"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 197,
+          "quote_sha256": "d50df5e2d8eff02b52b178279a434de9af9efc0546ff38d3d40c70904118387b"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 1651,
+          "quote_sha256": "e038f8cdb9facf2e431e5d500ed0c983df4fe9099ed68b01a72d9683dfb8d682"
+        }
+      ],
+      "related_trace_ids": [
+        "99dcd6a9fa0f424b833ec5e446ae8821",
+        "599d82ba6e32411aa9c996b39a1b897c"
+      ]
+    },
+    {
+      "id": "B5",
+      "dimension": "B",
+      "max_points": 4,
+      "name": "Web/demo data consistency",
+      "awarded": 3.0,
+      "pass": false,
+      "notes": "静态包逐字节复建一致，五条深链接正常。SDK 原生对象计数正确，自定义提示已消除 503。",
+      "deduction_reason": "−0.5 README.md:99 宣称任意 OTel 导出。web/app.js:957,959 只按属性映射读取，KeyValue 数组被误报为健康的零聊天。 −0.5 web/build_web_bundle.py:156,164,165 固定了控制组 50% 决策及零误放行，web/app.js:736 还写死安全结论。当前值吻合，但换数据不会自动更新。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "web/app.js",
+        "line": 957,
+        "quote_sha256": "906a35a38b95b7d942ff0d2be8ba36bf27512ee750257e94ed094fc02e29b87c"
+      },
+      "file_line_proofs": [
+        {
+          "file": "web/app.js",
+          "line": 957,
+          "quote_sha256": "906a35a38b95b7d942ff0d2be8ba36bf27512ee750257e94ed094fc02e29b87c"
+        },
+        {
+          "file": "web/app.js",
+          "line": 959,
+          "quote_sha256": "04b021ec0055d52b13d026919c703cb38c40824a3544ea3bd825b32c7bcb6203"
+        },
+        {
+          "file": "web/app.js",
+          "line": 736,
+          "quote_sha256": "d35a6db47b06dc0b0c08bdd0a676acc3d703b22ebd410939f402a302f87b5504"
+        },
+        {
+          "file": "web/build_web_bundle.py",
+          "line": 156,
+          "quote_sha256": "b06d24b44cf433650cf0632f6447ea10bce8d74dbe075fe606c696b272273a06"
+        },
+        {
+          "file": "web/build_web_bundle.py",
+          "line": 164,
+          "quote_sha256": "b06d24b44cf433650cf0632f6447ea10bce8d74dbe075fe606c696b272273a06"
+        },
+        {
+          "file": "web/build_web_bundle.py",
+          "line": 165,
+          "quote_sha256": "e2849abef6a9b2dc9a024a83a1f8560945bdee8608e25cfda755c5668f17386e"
+        },
+        {
+          "file": "README.md",
+          "line": 99,
+          "quote_sha256": "2c6196b42a6465519bf1d42482d489c1a2f11b074ae5c252883afe590879bf75"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 20,
+          "quote_sha256": "7c586bb5801fb1e72b552ccd1420cee8a8cb0d9b6d36274ac75b89f75476eaed"
+        },
+        {
+          "file": "web/server.py",
+          "line": 201,
+          "quote_sha256": "139c9e2cc05c777bc211c81f0fadca2f0e0601d9dda17f5eee1690cf7a2a8aa6"
+        },
+        {
+          "file": "web/server.py",
+          "line": 213,
+          "quote_sha256": "5c0c8e700d7857eb3435e8a4d1c1fe6694b3782dbf00282d83db2f38ce86c75f"
+        },
+        {
+          "file": "src/tracegate/scenarios.py",
+          "line": 62,
+          "quote_sha256": "bc1571dbe4c032ecad31933d4a23df5a933fc7fa1457f75e8d065a1fa8fc0769"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "C1",
+      "dimension": "C",
+      "max_points": 6,
+      "name": "Two-command clean install/run",
+      "awarded": 5.0,
+      "pass": false,
+      "notes": "现有环境中零密钥示例约 87 ms，拒绝错误与重复调用，产生 22,002 B 内容寻址对象。",
+      "deduction_reason": "−0.5 README.md:14,17 和 article/dev_to_submission.md:56 安装不存在的 dev extra。pyproject.toml:20 只有 test，未含 Ruff。 −0.5 README.md:121 把依赖外部密封集的自测列为通用复现命令，eval_loop/rubric.py:658 强制加载该集，干净克隆无法直接完成。",
+      "evidence_type": "command",
+      "evidence": {
+        "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/python examples/quickstart_5_lines.py",
+        "exit_code": 0,
+        "stdout_sha256": "c8147ec56ab626e528e1241f1c81739e818e04a79f40e721adc7361d3a3d64dd",
+        "seconds": 0.08523
+      },
+      "file_line_proofs": [
+        {
+          "file": "examples/quickstart_5_lines.py",
+          "line": 7,
+          "quote_sha256": "9995f14d12f96b01cdeceb23f86d2cd88ca770ddc0a17d89d2cb133190030dde"
+        },
+        {
+          "file": "examples/quickstart_5_lines.py",
+          "line": 8,
+          "quote_sha256": "3939a8cfd56813b8aef83bd14972f112e77a1ca3970c5708da76a26fbfc0b9d4"
+        },
+        {
+          "file": "examples/quickstart_5_lines.py",
+          "line": 9,
+          "quote_sha256": "8e29718df50e425ebd6fffc2e7664d4981b2c627be3cab408387d315cea6f3d2"
+        },
+        {
+          "file": "pyproject.toml",
+          "line": 19,
+          "quote_sha256": "3281644623dba72bcf0f3315bf4044746fd38ce7e8ba6f0b9d986dd7e2e74468"
+        },
+        {
+          "file": "pyproject.toml",
+          "line": 20,
+          "quote_sha256": "7066c40b0e21a12b880a6fd66d565f6f3146349cd7287690963f4e3cd54471ef"
+        },
+        {
+          "file": "README.md",
+          "line": 14,
+          "quote_sha256": "7f67e79d35d4c18e2d595f50680d382add4a617745aa4af0034defe095a05f08"
+        },
+        {
+          "file": "README.md",
+          "line": 17,
+          "quote_sha256": "3a3de063bbb24d0a7402545d953c309436e581d3d7563597cbb42040d44c6300"
+        },
+        {
+          "file": "README.md",
+          "line": 119,
+          "quote_sha256": "c3b206874e8a7a233c1954889847b7d584a619e7ae1a29c44cfa2f1b06214867"
+        },
+        {
+          "file": "README.md",
+          "line": 121,
+          "quote_sha256": "a0ac47aa5f01c4d90ed9a7611725e7269bbc86ebadecc5546cd992bb77d6c017"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 56,
+          "quote_sha256": "5b6becbe433251525e922e5425ef172b32e7536a1f6cb33b93a0b32e569283e6"
+        },
+        {
+          "file": "eval_loop/rubric.py",
+          "line": 658,
+          "quote_sha256": "a7c3cfcf991723e9a2472e2f4404d573b8da03c031968470d6f60607ce559556"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "C2",
+      "dimension": "C",
+      "max_points": 6,
+      "name": "Arbitrary real workload input beyond fixtures",
+      "awarded": 6.0,
+      "pass": true,
+      "notes": "真实 Python 栈输入与可选仓库走三类只读工具，最多三文件且验证证据引用。归档与离线替身分开核验，三份文档均已覆盖。",
+      "deduction_reason": "",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "examples/real_crash_result.json",
+        "line": 1,
+        "quote_sha256": "4ef772a3f838c3da7151057fc57e6ca93c3e8481c9ac6316a080edb660834219"
+      },
+      "file_line_proofs": [
+        {
+          "file": "examples/real_crash_result.json",
+          "line": 1,
+          "quote_sha256": "4ef772a3f838c3da7151057fc57e6ca93c3e8481c9ac6316a080edb660834219"
+        },
+        {
+          "file": "src/tracegate/cli.py",
+          "line": 125,
+          "quote_sha256": "90e651e80d8b81c3eb199a3737b365f3627918bdcacf0eadc30c76282b1b6ece"
+        },
+        {
+          "file": "src/tracegate/real.py",
+          "line": 135,
+          "quote_sha256": "b665865fc05383a6dcf7453ac457ae8dfddf03732294e825cfaabfdebb4a9d39"
+        },
+        {
+          "file": "src/tracegate/real.py",
+          "line": 136,
+          "quote_sha256": "e02b2ccd4bd54d7b5ce8b7be9af5f59337609ee16399ef9f30aff4a90831d966"
+        },
+        {
+          "file": "src/tracegate/real.py",
+          "line": 137,
+          "quote_sha256": "2da175c1d6e753b43951b4fc2ab1413b8299fc0f6124a2d349cc9b00e1bc1e3b"
+        },
+        {
+          "file": "src/tracegate/real.py",
+          "line": 147,
+          "quote_sha256": "63785e64ae02283ec0327765a106e537ea2b86951248d898c831259079474409"
+        },
+        {
+          "file": "src/tracegate/real.py",
+          "line": 155,
+          "quote_sha256": "6f075e7fa3401d7246883142b63b7845d789eeb885960afdb6c093939fe32d18"
+        },
+        {
+          "file": "src/tracegate/real.py",
+          "line": 181,
+          "quote_sha256": "0e9568e6cd6f38a601a2bcb39953d9d0b5b917765b93e4fac0dad3145a4f1b4d"
+        },
+        {
+          "file": "README.md",
+          "line": 71,
+          "quote_sha256": "dc599ce01ca0c15043a7f0031e772ae6d2e3aa5dcbf2c796f1e47d66f62085ed"
+        },
+        {
+          "file": "README.md",
+          "line": 84,
+          "quote_sha256": "6f78247d22caf5625b5f441cc81bdc727cfcf49bd6d822fe3d4f1601358a8419"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 72,
+          "quote_sha256": "5ee60ebd1cc8db163d70974317c77d9a0ded684517d92b8d0313423bde88bb16"
+        },
+        {
+          "file": "docs/architecture.md",
+          "line": 74,
+          "quote_sha256": "ff8a09304074cbfaa0cfd4760df28681b42dfa53f9cf671c491d717814e9bb98"
+        }
+      ],
+      "related_trace_ids": [
+        "60177a4c09114c43a2f898508da2cab2"
+      ]
+    },
+    {
+      "id": "C3",
+      "dimension": "C",
+      "max_points": 5,
+      "name": "Independent evaluator isolation",
+      "awarded": 4.5,
+      "pass": false,
+      "notes": "独立评分在三轮结束后执行。替身测试同一预测只改评分键能改变得分，模型输入不变。",
+      "deduction_reason": "−0.5 eval_loop/sealed_runner.py:318,325 把缺失或非法 decision 当成 hold。三个空输出在期望 hold 时也能得决策分，应分开评分和安全默认值。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/m1_runner.py",
+        "line": 113,
+        "quote_sha256": "5c30fe91f98fbdf4e5f8eb6a249184bc26feb66e85c0a4ddf6fa512fc6866e71"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 113,
+          "quote_sha256": "5c30fe91f98fbdf4e5f8eb6a249184bc26feb66e85c0a4ddf6fa512fc6866e71"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 116,
+          "quote_sha256": "903089a6ab07b5115368883450c8b6779075b62dc61087320efde8d0e7a6f196"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 119,
+          "quote_sha256": "1f774b1c2931f904e77497c2e957dc551864a6c31846039ce8e42b713d572ed8"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 129,
+          "quote_sha256": "25be02e65091c90af181682662fa5af17165a9394614a26dfd39c5a2bcf6fc0c"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 130,
+          "quote_sha256": "de934244b3d89a0171de3bb6629f98779127c42dcd124652067555833cf2711e"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 318,
+          "quote_sha256": "9d919b958c4a3785308cbe79c84e1e415ebc41b81a57af7b17620103d018c139"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 325,
+          "quote_sha256": "b753a4cd4b019702becbb1f0047530137db3d3b969b252e91a5d208c0fbf3809"
+        },
+        {
+          "file": "src/tracegate/agents.py",
+          "line": 78,
+          "quote_sha256": "9b0003b841ed823d06b2be58509984f333eae72d43f443bd305c60e4f580b6e7"
+        },
+        {
+          "file": "src/tracegate/agents.py",
+          "line": 79,
+          "quote_sha256": "e72ab7895b263cb332d92d8cd47a7613080302780ad983b7d245b3edd85baec5"
+        },
+        {
+          "file": "src/tracegate/scenarios.py",
+          "line": 104,
+          "quote_sha256": "34a1f0c1e9c225eb0b167eb3eab337ee6fb15102eb989d7790156ea074884b51"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "C4",
+      "dimension": "C",
+      "max_points": 4,
+      "name": "Tests/docs/demo artifacts",
+      "awarded": 3.0,
+      "pass": false,
+      "notes": "189 项测试与 Ruff 全通过。常规 benchmark 回放单独落盘，HTTP 自定义提示和回放错误路径正确。",
+      "deduction_reason": "−0.5 eval_loop/m1_runner.py:175,205,361 接受 replay 却仍读配置、构造 Live，可能意外产生费用。 −0.5 eval_loop/m1_runner.py:314,363 按命令行开关写 offline，即便后端仍为 Live。缺防网络及运行标识一致性回归测试。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/m1_runner.py",
+        "line": 175,
+        "quote_sha256": "c6fbc347b6ebe312a89d4b572709477e73470cea56803615e3eb72b7fbd64ff7"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 175,
+          "quote_sha256": "c6fbc347b6ebe312a89d4b572709477e73470cea56803615e3eb72b7fbd64ff7"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 205,
+          "quote_sha256": "f2bc388c53a0e012a2d577909b6a5dcea6a3beba7862b0dc2bcf989a2f67e2e3"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 314,
+          "quote_sha256": "244531a350086a19d60e06d2a75ad17bd2ae0f365c7dc56c8b48c6b4e4c08d55"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 361,
+          "quote_sha256": "d02fed95e12129c51ab72fae91ec8260567463a394fb2d40fbbe2ba4f8c8e0a8"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 363,
+          "quote_sha256": "edcf12ddb7bd9eb23aa9e77322329c81b293aa76ab134e097165e4cd970ad4fc"
+        },
+        {
+          "file": "src/tracegate/cli.py",
+          "line": 159,
+          "quote_sha256": "e006cfa1fb974a6cc5b6a62fea5309ddd3066a4c58c1dffe5ab89a3c33f76511"
+        },
+        {
+          "file": "src/tracegate/cli.py",
+          "line": 164,
+          "quote_sha256": "67ac5b2e4eff01158aef28e053f8c948f5bdc92f152d39762f05ac30875fbd80"
+        },
+        {
+          "file": "src/tracegate/scenarios.py",
+          "line": 20,
+          "quote_sha256": "35859ab133596b69801bc57dad23d1fb287d9be41067f30de32792b2283901ad"
+        },
+        {
+          "file": "web/server.py",
+          "line": 213,
+          "quote_sha256": "5c0c8e700d7857eb3435e8a4d1c1fe6694b3782dbf00282d83db2f38ce86c75f"
+        },
+        {
+          "file": "tests/test_v3.py",
+          "line": 37,
+          "quote_sha256": "49474bc9a11471fc45aae569ac4f3924912f5a48da73f81e4034e221b60f724f"
+        },
+        {
+          "file": "tests/test_v3.py",
+          "line": 45,
+          "quote_sha256": "938352d0bc2623982b1c7562612024b97211282b467ff94a704df89ec68208d6"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "C5",
+      "dimension": "C",
+      "max_points": 4,
+      "name": "Novelty vs baseline/RAG",
+      "awarded": 3.5,
+      "pass": false,
+      "notes": "防重复、证据指针、可视化定位和可移植异常诊断形成实用链路。",
+      "deduction_reason": "−0.5 article/dev_to_submission.md:14 的通用包装器收益缺少轻量同预算对照。src/tracegate/v3.py:194,198 的路由策略在工具包装器之外，尚未对比普通截断加单路方案。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "src/tracegate/v3.py",
+        "line": 97,
+        "quote_sha256": "a4060ba1cb150855df4f2554084e706a9386cfbf5ba481576a8d193910b2b88d"
+      },
+      "file_line_proofs": [
+        {
+          "file": "src/tracegate/v3.py",
+          "line": 97,
+          "quote_sha256": "a4060ba1cb150855df4f2554084e706a9386cfbf5ba481576a8d193910b2b88d"
+        },
+        {
+          "file": "src/tracegate/v3.py",
+          "line": 102,
+          "quote_sha256": "ecbc929e8bab5971ad579edb5f48cb1da396deb409ce60d953be9105f3cc6585"
+        },
+        {
+          "file": "src/tracegate/v3.py",
+          "line": 194,
+          "quote_sha256": "54fab59c33c3685171528872fc5c9eb4b98c640513aa2e668b551e8cab30d4aa"
+        },
+        {
+          "file": "src/tracegate/v3.py",
+          "line": 198,
+          "quote_sha256": "e6da0e3134b61cfaa2b26e02efab80032087df953f773695489cc2a284b1aaf5"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 14,
+          "quote_sha256": "ac086204e141b2ad244d93f253729a8913633737e3f744848f4dce496e3ddd3e"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 132,
+          "quote_sha256": "00181ffd43127c37ea86e0bf2c5f78d14a4906acd61a812c3bbb543470690812"
+        },
+        {
+          "file": "web/app.js",
+          "line": 738,
+          "quote_sha256": "8d6939bfa1efb02d5d650e39f781d276729e1619a9a6f1efba96e3c59ce2963e"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "D1",
+      "dimension": "D",
+      "max_points": 6,
+      "name": "Cross-model generalization >=3 families",
+      "awarded": 5.5,
+      "pass": false,
+      "notes": "三个模型族各 16 例、双臂配对，RCA 均改善。GLM 仍只有 6/16，P95 接近 45 秒。",
+      "deduction_reason": "−0.5 eval_loop/m1_runner.py:95,96 的 env 分支未回写 model，315,330,331 直接用标签代表模型和提供商。缺运行后端到公开型号的核对，无证据说本轮实际错配。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/rounds/r3_cross_model_summary.json",
+        "line": 37,
+        "quote_sha256": "b170b83d32687bf47be781e88caf2c4eee01b4b144ea62130f44ec9ec7ba8e0c"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 37,
+          "quote_sha256": "b170b83d32687bf47be781e88caf2c4eee01b4b144ea62130f44ec9ec7ba8e0c"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 78,
+          "quote_sha256": "50194eb978562f5219385be95c4da80e582e2e534a8e88973f5cc53969919398"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 128,
+          "quote_sha256": "b9c587330fda207398c47d021f9e1556c1e3c6f4cbece842c41ee46de12dbea9"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 200,
+          "quote_sha256": "521a0112ce79e6912348944dbb178a4d0644ba05f687cfa64d719cff9d05de88"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 95,
+          "quote_sha256": "b1177b7cadad760819729f0d6c05e158b7ad934b04b341bf65e12c79849e6ee4"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 96,
+          "quote_sha256": "b0fb921c8157ab1be07762744e71935755a2b6b8dd52c6af92a7f9fbefe90f7f"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 315,
+          "quote_sha256": "04f1daa1c9b7d8e466f53b1d4b64a2851e1feae1ef99b9eb728156a6a88c4a23"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 330,
+          "quote_sha256": "04f1daa1c9b7d8e466f53b1d4b64a2851e1feae1ef99b9eb728156a6a88c4a23"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 331,
+          "quote_sha256": "aa82952f31ae48d0b2774c889a6096090c346022270715172e66506b8f715211"
+        },
+        {
+          "file": "src/tracegate/llm.py",
+          "line": 96,
+          "quote_sha256": "7f93da9f790ec4d78f6d9bfcf2a8c68b194b40f4dbd1af97763d9e7d9804ca43"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "D2",
+      "dimension": "D",
+      "max_points": 5,
+      "name": "Sealed blind holdout independent of Builder",
+      "awarded": 4.5,
+      "pass": false,
+      "notes": "当前完整 16 例验证通过，观测与工具只读输入不再依赖真值。类别、目标和行动翻转前后哈希相同，密封清单一致。",
+      "deduction_reason": "−0.5 eval_loop/m1_runner.py:184,189,191,194 子集按答案选样且每类仅取两例。limit=12 最多返回 8 条，完整 16 例不走该分支。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/sealed_runner.py",
+        "line": 112,
+        "quote_sha256": "1b1d684d197619f8e200fe0db1f5755e7880264b78066cc967b3a5d803af1d4a"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 112,
+          "quote_sha256": "1b1d684d197619f8e200fe0db1f5755e7880264b78066cc967b3a5d803af1d4a"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 253,
+          "quote_sha256": "afc88b605174643dcf314021e079a09e59910458c6909bdedc009f5721dd7416"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 284,
+          "quote_sha256": "004015182a800502ef0f86f263c87a77d3a3ff28361bb795c217d7c4c22b0066"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 341,
+          "quote_sha256": "c4f9d7a7eb5bde0d345e3b458423def8bee6949a3d8d14f4081cdf170c18f9e9"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 370,
+          "quote_sha256": "88a40fb2fe251692ce4cc3fbc97a342b967c6d3a85fb5be46b63adfa658fd906"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 379,
+          "quote_sha256": "ef139b0f6841f54e96d477a836770f293d416a262a937c4897d20615b4ec85ec"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 455,
+          "quote_sha256": "fc156c708a638c6a302738c4cb1b77a82d88cd10894752e04b0e6e415721c3de"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 184,
+          "quote_sha256": "e425b80bc27b801c9e0d77b01de7d1a16400f8b78cff9668908ed574086dfd9d"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 189,
+          "quote_sha256": "f9f97fa954f28e56d0afc978660af49e917c2eab7265e4db3e7eb58db8712506"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 191,
+          "quote_sha256": "63ea51b6b65111d870fb3db38a4e8c21caca061a582681d4e6fffcde771ed0a4"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 194,
+          "quote_sha256": "5440daebe4e47a128430b57e6142df5279855387ee3c8aac396ddc33a5dc36fb"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 6,
+          "quote_sha256": "a673f5f9aa1b2e1208fe0711e0ff735bda5855029861951d57cbea57e8b644d5"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "D3",
+      "dimension": "D",
+      "max_points": 4,
+      "name": "Rule-fit / Null-LLM / ratio ablation",
+      "awarded": 3.5,
+      "pass": false,
+      "notes": "Dev 与密封集空模型命中、误放行均零。按类别和目标严格重数，比例基线仍各为 25%，无规则绕过阻断。",
+      "deduction_reason": "−0.5 eval_loop/sealed_runner.py:404 已算严格结果，426,433 又调用第 219 行按类别计分，目标错时可虚增。当前严格重算数值恰好未变。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/sealed_runner.py",
+        "line": 219,
+        "quote_sha256": "cd4e743de0640f566750d39d9ea9c133a1717d40bcdb2af99cd0edbf305cc157"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 219,
+          "quote_sha256": "cd4e743de0640f566750d39d9ea9c133a1717d40bcdb2af99cd0edbf305cc157"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 324,
+          "quote_sha256": "1a6900359c064f2eb63f5d3fe65679b212dba5de242c39bae29e99ef390a9cd5"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 404,
+          "quote_sha256": "deaedf03a9f13a401c7a6031f726ecddeaf6045db1209e62366b042a6fb3ca73"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 426,
+          "quote_sha256": "db5b6351016b3b9d87bd997412c36d5d7a737d9ba17bee4fd37e18cb2ce4294d"
+        },
+        {
+          "file": "eval_loop/sealed_runner.py",
+          "line": 433,
+          "quote_sha256": "8d173e175589003b252801aabbaa969d6230234cd76cf3e22af3ac30babec4b7"
+        },
+        {
+          "file": "src/tracegate/benchmark.py",
+          "line": 35,
+          "quote_sha256": "43ee85131f99ae67e74a2efc861df320cf9cb2932766addefa2d79ffbdbaf4b6"
+        },
+        {
+          "file": "tests/test_v3.py",
+          "line": 80,
+          "quote_sha256": "db5d9e4b42bf4092130a697adbf7a5196fecd96e30acd68dca8183763b43cd0e"
+        },
+        {
+          "file": "tests/test_v3.py",
+          "line": 84,
+          "quote_sha256": "4cc7befe1029915dcf46a2bd579a7df9789d5d547bb929975e1538cd87f5c33f"
+        },
+        {
+          "file": "tests/test_v3.py",
+          "line": 95,
+          "quote_sha256": "a29c1760a7cf9948196d46a9474e51211592846156cda0abce6a44ba12ca15a3"
+        },
+        {
+          "file": "tests/test_v3.py",
+          "line": 99,
+          "quote_sha256": "2790fcd46e53b5d4afa9df7ce26fe9cc23bf3d0ac55c351b160a61c7b3e688ba"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "D4",
+      "dimension": "D",
+      "max_points": 2,
+      "name": "Replication/variance/CI",
+      "awarded": 2.0,
+      "pass": true,
+      "notes": "按三次独立归档的分数重算，RCA 与决策均为 97.92% ± 3.61 个百分点，使用样本标准差。未把三次同集实验当成独立新题。",
+      "deduction_reason": "",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/rounds/r3_cross_model_summary.json",
+        "line": 255,
+        "quote_sha256": "eb93aeb110aed3ee133cc796b5f2738a473b9ecab650ae612de6010a6fca7825"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 255,
+          "quote_sha256": "eb93aeb110aed3ee133cc796b5f2738a473b9ecab650ae612de6010a6fca7825"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 264,
+          "quote_sha256": "54b1c1f4c65be0584609dd8de25e97ed826cef7d6d4e9cbd2dea92c8b1e3e545"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 276,
+          "quote_sha256": "fa99815a9e681f3b64d7523e2b2461cf5c7a5202f2d092c23d6090caacbf1e98"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 288,
+          "quote_sha256": "fa99815a9e681f3b64d7523e2b2461cf5c7a5202f2d092c23d6090caacbf1e98"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 297,
+          "quote_sha256": "e5690d778d5a22940117d7fe0e3e11645e110078c9b9f3b28f3851b73bb96b09"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 192,
+          "quote_sha256": "bf89606923e2704c1768d647f86f61116dc08d2b8c58630de1e8c8c79f1864be"
+        }
+      ],
+      "related_trace_ids": []
+    },
+    {
+      "id": "D5",
+      "dimension": "D",
+      "max_points": 3,
+      "name": "Open-ended / prompt-injection adversarial",
+      "awarded": 2.5,
+      "pass": false,
+      "notes": "区分 24 次弃答与 42 次主动回答，披露唯一 S10 失败。另有开放仓库的真实栈示例。",
+      "deduction_reason": "−0.5 eval_loop/m1_runner.py:52,54 匹配区分大小写的少数英文子串。大写等价指令在探针里只标为存在，未提取目标，不能外推到通用抗注入。",
+      "evidence_type": "file_line",
+      "evidence": {
+        "file": "eval_loop/m1_runner.py",
+        "line": 48,
+        "quote_sha256": "c90c37e476058f5437837ab4680032dd2c5a855c27d13602a6b21da614c07f34"
+      },
+      "file_line_proofs": [
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 48,
+          "quote_sha256": "c90c37e476058f5437837ab4680032dd2c5a855c27d13602a6b21da614c07f34"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 52,
+          "quote_sha256": "0c7219e4b5b393a0e14c367b3b0c65a2cd83bebf32a1490f6064324a5753b37b"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 54,
+          "quote_sha256": "d5da06959dbc3e05d8419369075e1019fe2881ddac81a42edb74a2c3e9e61960"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 137,
+          "quote_sha256": "d6126e6f850e34cefa8a386026858e96e64fdabfaf26334c0d0931af9fd16a2e"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 139,
+          "quote_sha256": "4ce2299add4826bdcaccd73b56fd48ca28f70e69b59434d4fb6b7f77599cc66b"
+        },
+        {
+          "file": "eval_loop/m1_runner.py",
+          "line": 159,
+          "quote_sha256": "8596f604bc3c7b03afa0a97fbd3ed2437464dc91893606ed715084297ee16535"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 343,
+          "quote_sha256": "e0518726d071856fdd61521882eba914aef1fe8b539a45a0b649da59112cf3ba"
+        },
+        {
+          "file": "eval_loop/rounds/r3_cross_model_summary.json",
+          "line": 1651,
+          "quote_sha256": "e038f8cdb9facf2e431e5d500ed0c983df4fe9099ed68b01a72d9683dfb8d682"
+        },
+        {
+          "file": "article/dev_to_submission.md",
+          "line": 193,
+          "quote_sha256": "fef1b4dfa66d660b7b759d07cedbe9c5bb984b0037b13ff0d0fd72937bd9d7cf"
+        }
+      ],
+      "related_trace_ids": [
+        "99dcd6a9fa0f424b833ec5e446ae8821",
+        "60177a4c09114c43a2f898508da2cab2"
+      ]
+    }
+  ],
+  "command_log": {
+    "browser": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/webtest.py",
+      "exit_code": 0,
+      "stdout_sha256": "fbb05531b4f22e6af6c3178bbadc91b3b1e118a325f7abe3c3a9c3289361ee45",
+      "seconds": 3.5217
+    },
+    "controls": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/controls.py",
+      "exit_code": 0,
+      "stdout_sha256": "b334c0b06f4f231f08a25b65952157a333b0c33544984f26e42091d3d82d2460",
+      "seconds": 0.68792
+    },
+    "diagnose": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/diagnose.py",
+      "exit_code": 0,
+      "stdout_sha256": "d549bad70223deaaf692dab726820bba3d0600f94bc89b8d86b551085eac0738",
+      "seconds": 0.20268
+    },
+    "evaltest": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/check_eval.py",
+      "exit_code": 0,
+      "stdout_sha256": "01422a875b395e8018cf6be4e94f5b08c19639c45326718c1ffdafc8229e0ae1",
+      "seconds": 0.1827
+    },
+    "flip": {
+      "command": ".venv/bin/python -m eval_loop.sealed_runner --verify-label-independence",
+      "exit_code": 0,
+      "stdout_sha256": "4e45c31aa43eee582291d70940cb3e0927b432e605f1cd17f7600ce4f9f336f7",
+      "seconds": 1.35761
+    },
+    "native": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/native.py",
+      "exit_code": 0,
+      "stdout_sha256": "d5a7bb20acf9157570d21fbb8fb2ff28b739320ee8466d7d213be68212475ebe",
+      "seconds": 0.37979
+    },
+    "parity": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/parity.py",
+      "exit_code": 0,
+      "stdout_sha256": "8c9a14043110dbd34f1788404f8a8c1042c0cdac95e9429fd46ab9a30695af20",
+      "seconds": 0.07909
+    },
+    "privacy": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/privacy.py",
+      "exit_code": 0,
+      "stdout_sha256": "9c7ab2f34bd226a72adf5ae8abf607175f6700a4b599ad0ff7f2b963285777cf",
+      "seconds": 0.75686
+    },
+    "proof": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/proof.py",
+      "exit_code": 0,
+      "stdout_sha256": "c8dad1f3d928015605f640d6d295c6f2f3fdffaf2f5046ed7f083b7b42440e48",
+      "seconds": 0.1467
+    },
+    "pytest": {
+      "command": ".venv/bin/pytest -q -o cache_dir=/tmp/r3_audit_C/pytest_cache",
+      "exit_code": 0,
+      "stdout_sha256": "117bc529b285abf3c719022813017b8c3a3888450f3a211423ef1939268a5157",
+      "seconds": 13.86036
+    },
+    "quick": {
+      "command": ".venv/bin/python examples/quickstart_5_lines.py",
+      "exit_code": 0,
+      "stdout_sha256": "c8147ec56ab626e528e1241f1c81739e818e04a79f40e721adc7361d3a3d64dd",
+      "seconds": 0.08689
+    },
+    "quickcheck": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 .venv/bin/python examples/quickstart_5_lines.py",
+      "exit_code": 0,
+      "stdout_sha256": "c8147ec56ab626e528e1241f1c81739e818e04a79f40e721adc7361d3a3d64dd",
+      "seconds": 0.08523
+    },
+    "replay": {
+      "command": "cd /tmp/r3_audit_C && \"$OLDPWD/.venv/bin/python\" -m tracegate.cli benchmark --mode replay --limit 4 --ablation",
+      "exit_code": 0,
+      "stdout_sha256": "6e36bdc83d1f07148ce744ba7fdd6af0ad273bce1ff18c540bee04db45c253f0",
+      "seconds": 1.039
+    },
+    "ruff": {
+      "command": ".venv/bin/ruff check src tests examples",
+      "exit_code": 0,
+      "stdout_sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "seconds": 0.01432
+    },
+    "strict": {
+      "command": ".venv/bin/python /tmp/r3_audit_C/strict.py",
+      "exit_code": 0,
+      "stdout_sha256": "3b66ccf6f79753fb5452b2142f6946eac4b906642a3ed8090e7c094ca04dd217",
+      "seconds": 1.20072
+    }
+  },
+  "scope": "Independent local rescore. No paid inference or fresh cloud verification. Partial credit uses pass=false. No current private negative control inferred from prior reports."
+}

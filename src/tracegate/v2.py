@@ -92,7 +92,7 @@ class CanaryCheck:
 def check_canary(result, alert, requested, actions):
     """Require a partial, sampled intervention on the requested service and cohort."""
     invalid = CanaryCheck(False, False, "Invalid or missing canary provenance.")
-    if requested not in CAUSES or result.get("intervention") != requested:
+    if requested not in actions or result.get("intervention") != requested:
         return invalid
     if result.get("service") != alert["service"]:
         return invalid

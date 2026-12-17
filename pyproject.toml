@@ -8,20 +8,26 @@ version = "0.1.0"
 description = "A multi-turn incident triage benchmark with Sentry Agent Tracing"
 requires-python = ">=3.11"
 dependencies = [
-    "sentry-sdk>=3.0,<4",
+    "sentry-sdk>=3.1,<4",
     "httpx>=0.27,<1",
     "pydantic>=2.8,<3",
+    "jsonschema>=4.23,<5",
+    "rfc3339-validator>=0.1.4",
     "python-dotenv>=1,<2",
 ]
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
 tracegate = "tracegate.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tracegate"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"examples/smoke_replay.json" = "tracegate/smoke_replay.json"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -28,4 +28,4 @@ def clean_environment(monkeypatch):
 
 @pytest.fixture(scope="session")
 def replay():
-    return asyncio.run(benchmark(Replay()))
+    return asyncio.run(benchmark(Replay(), variant="legacy"))
