@@ -176,7 +176,7 @@ If we had stopped after `@v1`, we would have shipped a **hidden regression**:
 
 ## Traces and Screenshots
 
-All six screenshots below come directly from Sentry Cloud for live run `db1fda64382e` (and you can follow both `@v0/@v1` and `@v3` traces in the [interactive 4-generation explorer](https://lianweisq.github.io/tracegate-sentry/)). For the Round-2 `@v3` consensus-guard proof, inspect live Sentry Traces **`0a11fc740c0742609dbb529335dc91db`** (Turn 2) and **`e002d0b7dcd74a8ebf61bc54807d75b2`** (Turn 3) against `@v2`'s **`8b26c14f37144731959b5bb6aef879aa`**.
+All seven views below come directly from Sentry Cloud—Shots 1–6 from live Dev-24 run `db1fda64382e` (`@v0` vs `@v1`), and Shot 7 from the blind Round-2 `@v3` promotion run (`tracegate-holdout@v3`, `60/60 HTTP 200`). You can follow both `@v0/@v1` and `@v3` traces in the [interactive 4-generation explorer](https://lianweisq.github.io/tracegate-sentry/).
 
 ### 1. AI Agents Overview Dashboard (`release:tracegate@v0` vs `release:tracegate@v1`)
 ![Screenshot 1: Sentry AI Agents overview comparing both releases](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/01_agents_overview_dashboard.png)
@@ -201,6 +201,10 @@ All six screenshots below come directly from Sentry Cloud for live run `db1fda64
 ### 6. Conversations View — `INC-023` Multi-Turn Bloat vs Compacted Thread
 ![Screenshot 6: Sentry Conversations input tokens for both INC-023 threads](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/06_conversations_multiturn_bloat.png)
 *`Explore -> Agents -> Conversations` comparing `tracegate-db1fda64382e-INC-023-v0_naive` (`41K` tokens, `16` LLM calls, `1` error, `29.32 kB` traceback in Transcript) against `tracegate-db1fda64382e-INC-023-v1_tracegate` (`18K` tokens, `10` LLM calls, `0` errors, clean 3-turn Timeline with `read_artifact_slice` on `artifact://1b6e7296aea2`).*
+
+### 7. Closed-Loop Round 2 (`tracegate-holdout@v3`) — `CE-A3` (`HOL-103`) Consensus Guard & Sub-Second Spans
+![Screenshot 7: TraceGate v3 sub-second waterfall with specialist consensus guard resolving adversarial counter-example CE-A3](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/07_closed_loop_v3_consensus.png)
+*Live Sentry trace `0a11fc740c0742609dbb529335dc91db` (`CE-A3` / `HOL-103`, Turn 2, `1.02 s` total across 12 spans, `0` issues, `$0.00051`): sub-millisecond `read_artifact_slice` indexed lookups, two overlapping `243 ms`/`354 ms` specialist routes + `258 ms` judge, and `Attributes` confirming `canonicalized: true`, `consensus_guard_applied: true`, `cause: deploy`, `cause_source: consensus`, and `gate: conflict` (followed by Turn 3 trace `e002d0b7dcd74a8ebf61bc54807d75b2` verifying `canary_passed: true` → `44/44` RCA).*
 
 ---
 

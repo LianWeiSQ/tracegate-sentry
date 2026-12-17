@@ -88,6 +88,15 @@ Use the exact search queries and click paths below to capture the 6 screenshots 
 - **What to Frame (Inner Conversations Panel Only):**
   - All 3 turns stitched under one `gen_ai.conversation.id`, highlighting the `13,292 -> 3,998` (`-69.9%`) Turn-3 input token drop.
 
+### Shot 7 — `07_closed_loop_v3_consensus.png` (Closed-Loop `@v3` Consensus Guard on `CE-A3` / `HOL-103`)
+- **Click Path:** `Explore -> Traces` (`statsPeriod=7d`)
+- **Search Query (Copy-Paste Exact Trace ID):**
+  ```text
+  trace:0a11fc740c0742609dbb529335dc91db
+  ```
+- **What to Frame (Inner Waterfall + Right `Attributes` Drawer Filtered to `tracegate`):**
+  - Root `gen_ai.invoke_agent` (`incident-triage-v3-tracegate`, `1.02 s`, `12` spans, `0` issues), sub-millisecond `read_artifact_slice` spans, parallel specialist spans (`243 ms` / `354 ms`), and right-hand attributes showing `canonicalized: true`, `consensus_guard_applied: true`, `cause: deploy`, `cause_source: consensus`, and `incident_id: HOL-103`.
+
 ---
 
 ## Final Pre-Upload Check
