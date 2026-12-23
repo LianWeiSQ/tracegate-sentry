@@ -181,6 +181,10 @@ To close the operational loop, TraceGate pairs span attributes with two producti
        tags={"guard.category": category, "gen_ai.tool.name": tool},
    )
    ```
+
+   *Live Sentry Cloud `Issues` view (`environment:guard-demo`): 8 blocked calls across all 4 guard categories deduplicate cleanly into 4 fingerprinted warning issues (`3`, `2`, `2`, and `1` events) with zero leaked frame locals:*
+
+   ![Sentry Cloud Issues showing 4 grouped TraceGate guard warning issues by category and tool](https://raw.githubusercontent.com/LianWeiSQ/tracegate-sentry/main/article/screenshots/r2_06_sentry_guard_issues.png)
 2. **Sentry Span Metric Alerts (Why the Monitor Stays After Day 1):**
    - **Broken-tool / Guard-trip spike alert:** `span.op:gen_ai.execute_tool` where `guard.blocked:true` (or `span.status:error`) exceeds `5` trips in `5 minutes` → catches prompt/schema drift immediately after a deploy before users notice degraded answers.
    - **Token-budget regression alert:** `span.op:gen_ai.invoke_agent` where `p95(gen_ai.usage.input_tokens) > 8000` over `10 minutes` → catches accidental compaction regressions or uncompacted new tools the same day they ship.
