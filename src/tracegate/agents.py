@@ -143,6 +143,8 @@ class Agent:
                 span.attributes["tracegate.effective_max_tokens"] = reply.effective_max_tokens
             if reply.reasoning_tokens:
                 span.attributes["gen_ai.usage.reasoning.output_tokens"] = reply.reasoning_tokens
+            if reply.cached_tokens is not None:
+                span.attributes["gen_ai.usage.input_tokens.cached"] = reply.cached_tokens
             if reply.compatibility_fallbacks:
                 span.attributes["tracegate.gateway_fallbacks"] = ",".join(reply.compatibility_fallbacks)
             span.duration_ms = max(1, reply.duration_ms)
@@ -155,9 +157,7 @@ class Agent:
                     "gen_ai.output.messages": guard.messages([message("assistant", reply.text)]),
                     "tracegate.http_attempts": reply.attempts,
                     "tracegate.estimated_usage": reply.estimated_usage,
-                    "tracegate.estimated_cost_usd": self.rates.cost(
-                        reply.input_tokens, reply.output_tokens
-                    ),
+                    "tracegate.estimated_cost_usd": self.rates.cost(reply.input_tokens, reply.output_tokens),
                 }
             )
             if reply.tool_call_id and definition:

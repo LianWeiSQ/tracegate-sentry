@@ -51,34 +51,7 @@ def _load_benchmark_bytes() -> tuple[bytes, str]:
             import build_web_bundle  # type: ignore[import-not-found]
 
             raw = json.loads(ARTIFACTS_BENCHMARK.read_text(encoding="utf-8"))
-            convs = [
-                {
-                    **{k: v for k, v in row.items() if k != "turns"},
-                    "turns": [build_web_bundle.compact_turn(t) for t in row.get("turns", [])],
-                }
-                for row in raw.get("conversations", [])
-                if row.get("variant") not in ("null_llm", "ratio_rule_only")
-            ]
-            ablation, cross_model, extra = build_web_bundle._load_ablation_and_matrix(build_web_bundle.ROUNDS_DIR)
-            for ctrl in ("null_llm", "ratio_rule_only"):
-                if ctrl in raw.get("summary", {}):
-                    ablation.setdefault("dev24", {})[ctrl] = raw["summary"][ctrl]
-            bundle = {
-                "schema_version": raw.get("schema_version", 1),
-                "compact_bundle": True,
-                "suite": raw.get("suite", "dev-24-local"),
-                "mode": raw.get("mode", "live"),
-                "model": raw.get("model", "deepseek-v4.1-flash-1214"),
-                "provider": raw.get("provider", "deepseek"),
-                "sentry_sdk_version": raw.get("sentry_sdk_version", "3.1.0"),
-                "pricing": raw.get("pricing", {"input_usd_per_million": 0.15, "output_usd_per_million": 0.60}),
-                "summary": raw.get("summary", {}),
-                **({k: raw[k] for k in ("sentry_receipts", "sentry_delivery") if k in raw}),
-                "ablation": ablation,
-                "cross_model": cross_model,
-                **({"r2": extra} if extra else {}),
-                "conversations": convs,
-            }
+            bundle = build_web_bundle.compact_benchmark(raw)
             return json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), "artifacts"
         except Exception:
             pass

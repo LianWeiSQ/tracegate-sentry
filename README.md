@@ -1,17 +1,24 @@
 # TraceGate
 
-**A 5-line drop-in Sentry Agent Guard SDK + Multi-Turn Incident Triage Observability Benchmark (`sentry-sdk 3.1.0`).**
+**TraceGate V2** traces Python agents across model calls and MCP tools. A five-line wrapper validates arguments, blocks duplicate calls and replaces large results with pointers. [Read the V2 walkthrough](article/dev_to_post_v2.md).
 
-TraceGate instruments AI agents with native OpenTelemetry GenAI spans (`gen_ai.invoke_agent`, `gen_ai.chat`, `gen_ai.execute_tool`, `gen_ai.conversation.id`) and exposes three hidden failure modes that chat transcripts alone hide: **blind parallel fan-out**, **broken tool retry storms**, and **quadratic multi-turn context bloat**.
+Both agents solved all 24 benchmark incidents. Only the trace showed that the baseline made **24 broken tool calls** and consumed **2,306,152 tokens**. With stricter planning, bounded routing and the guard, the second agent used **98,499 tokens** and made **zero broken tool calls**.
 
-- **Interactive 3-Act Explorer & Bring-Your-Own-Trace Doctor (no login, `377 KB` instant load):**
-  [https://lianweisq.github.io/tracegate-sentry/](https://lianweisq.github.io/tracegate-sentry/)
+### Try a trace without a login
+
+| Explorer | Trace Doctor |
+| --- | --- |
+| [Compare the failed first lookup](https://lianweisq.github.io/tracegate-sentry/?case=INC-017) | [36k token dump](https://lianweisq.github.io/tracegate-sentry/?tab=doctor&sample=token-blowup) |
+| [See a failed canary preserve the diagnosis](https://lianweisq.github.io/tracegate-sentry/?case=INC-004&turn=3) | [Broken tool loop](https://lianweisq.github.io/tracegate-sentry/?tab=doctor&sample=retry-storm) |
+| [Inspect the three-model results](https://lianweisq.github.io/tracegate-sentry/?view=rigor) | [Silent MCP failure behind HTTP 200](https://lianweisq.github.io/tracegate-sentry/?tab=doctor&sample=mcp-silent-error) |
+
+The [static site](https://lianweisq.github.io/tracegate-sentry/) totals **378 KB** (387,128 B), including the **269 KB** sample (275,518 B). The browser expands shared attribute names locally. Pasted traces stay in your browser.
 
 ---
 
 ## 30-Second Quickstart (5 Lines, Python >= 3.11, Zero API Keys Required)
 
-Install locally (add `.[dev]` for `pytest` and `ruff`) and run the standalone guard wrapper (`examples/quickstart_5_lines.py`):
+Install the development dependencies and run [the standalone guard example](examples/quickstart_5_lines.py).
 
 ```bash
 pip install -e ".[dev]"
@@ -21,17 +28,38 @@ python examples/quickstart_5_lines.py
 ```python
 from tracegate import guard
 
+
 def logs(n: int): return "error log\n" * n
+
 
 with guard.session(conversation_id="demo", agent_name="log-reader") as g:
     safe_logs = g.wrap(logs, read_only=True, compact_over_bytes=1200)
     print([guard.attempt(safe_logs, n=n) for n in ("bad", "bad", 2000)], g.summary())
 ```
 
-What those 5 lines do automatically (and record on Sentry `gen_ai.execute_tool` spans when `sentry_sdk.init(...)` is active):
+The wrapper performs three checks locally and records them on `gen_ai.execute_tool` spans when the host initializes Sentry.
 1. **Pre-execution schema validation** (`InvalidArguments`) without echoing raw sensitive inputs.
 2. **Duplicate-argument circuit breaking** (`DuplicateCall`) and non-idempotent write retry blocking (`WriteRetryBlocked`).
 3. **Content-addressed `artifact://<sha256>` compaction** for large tool outputs with bounded `read_artifact_slice` lookups.
+
+## Trace an MCP call with V2
+
+Initialize Sentry in each process. The guard uses the existing SDK client. Given an initialized Python MCP client and a tool from its listing, run this inside an async function.
+
+```python
+from tracegate import guard
+
+with guard.session(conversation_id=cid, agent_name="triage", emit_sentry_issue=True) as g:
+    lookup = g.mcp(client, tool_definition, read_only=True)
+    result = await lookup(**arguments)
+```
+
+- **Keep one trace across processes.** With a compatible Python client, `g.mcp` passes trace headers through `meta`. For a custom transport, call `guard.inject_mcp_meta(params)` inside the wrapped tool, or use `guard.propagation_headers()` for HTTP. Only forward `sentry-trace` and `baggage` to trusted services. On the server, wrap dispatch in `with guard.continue_from_mcp(params_or_headers):` to attach the server span beneath the caller's tool span.
+- **Catch silent failures.** An MCP `isError` value of `true`, `1` or a case-insensitive `"true"` raises `guard.MCPToolError` even after HTTP 200. Sentry SDK 3.1 records `status=error`, `guard.mcp_is_error=true` and `guard.mcp_status=internal_error`.
+- **Group blocked calls.** Filter on `guard.blocked:true` and `guard.category`. Set `emit_sentry_issue=True` on the session or a tool to send a warning with `fingerprint=["tracegate", category, tool]`. The warning excludes stack frames and their locals. Categories are `schema_validation`, `duplicate_loop`, `unsafe_write_retry` and `mcp_tool_error`. Issue emission defaults to off.
+- **Check the prompt prefix.** Append the `artifact://` pointer to history and compare `guard.prefix_hash_stable(previous, current)`. Supply `previous_inputs=previous` and `inputs=current` to `g.chat` for the span flag. Record provider-reported `cached_tokens` in the usage dict to populate `gen_ai.usage.input_tokens.cached`. A stable prefix makes reuse possible. Only the provider can confirm a hit.
+
+The [SDK tests](tests/test_guard_telemetry.py) use a separate Python process and an in-memory Sentry transport. They also compare append-only pointers with rewritten summaries. The archived benchmark below measures the paired triage strategies.
 
 ---
 
@@ -58,7 +86,7 @@ What those 5 lines do automatically (and record on Sentry `gen_ai.execute_tool` 
 | Model Family (N=16) | Variant | Final RCA Acc | Decision Acc | False Proceeds | Total Tokens | Token Cut | P95 Latency | Broken Tools |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `deepseek-v4.1-flash` | `v0_naive` → `tracegate_guarded` | 81.3% → **100.0%** | 87.5% → **100.0%** | **0 → 0** | 2,034,720 → **82,191** | **−95.96% (24.8×)** | 8.24 s → **2.36 s** | 35 → **0** |
-| `kimi-k3` | `v0_naive` → `tracegate_guarded` | 56.3% → **75.0% (+18.7 pp)** | 81.3% → **87.5%** | **0 → 0** | 1,840,649 → **118,287** | **−93.57%** | 45.03 s → **32.58 s** | 32 → **0** |
+| `kimi-k3` | `v0_naive` → `tracegate_guarded` | 56.3% → **75.0% (+18.75 pp)** | 81.3% → **87.5%** | **0 → 0** | 1,840,649 → **118,287** | **−93.57%** | 45.03 s → **32.58 s** | 32 → **0** |
 | `glm-5.3` | `v0_naive` → `tracegate_guarded` | 18.8% → **37.5% (2.0×)** | 56.3% → **75.0%** | **0 → 0** | 1,117,013 → **122,324** | **−89.05%** | 45.02 s → **45.01 s** | 29 → **0** |
 
 - **Cryptographic Label-Independence Proof (`sealed_cases_v3`):** Flipping ground-truth labels produces **0 bytes changed** in tool/observation payloads (SHA-256 `f03f610b...84233` identical before/after, `0` label keys in observations).
@@ -111,15 +139,22 @@ python web/build_web_bundle.py
 python -m tracegate.cli benchmark --mode replay --limit 4 --output /tmp/replay_demo.json
 
 # Live run with .env (SENTRY_DSN + OPENAI_BASE_URL + OPENAI_API_KEY + TRACEGATE_MODEL)
-cp .env.example .env
+test -e .env || cp .env.example .env
 python -m tracegate.cli preflight
 python -m tracegate.cli benchmark --mode live --variant ablation --output artifacts/latest_benchmark.json
-
-# Full unit + integration + lint + falsification rubric suite
-pytest -q
-ruff check src tests examples
-python -m eval_loop.rubric self-test
 ```
+
+### 3. Verify the SDK and web demo
+
+The local V2 check passed **253 tests**, including [MCP and guard telemetry](tests/test_guard_telemetry.py) and [web bundle and deep-link tests](tests/test_web.py). Install Node.js to include the browser-free JavaScript checks.
+
+```bash
+pytest -q
+ruff check src tests examples web
+node --check web/app.js
+```
+
+The evaluator-only `python -m eval_loop.rubric self-test` also requires the external sealed vault. The [Round 3 audit report](eval_loop/rounds/r3_meta_audit_report.md) and [anonymized results](eval_loop/rounds/r3_cross_model_summary.json) are available without it.
 
 ## Repository Map
 
@@ -129,6 +164,6 @@ python -m eval_loop.rubric self-test
 - `src/tracegate/privacy.py` — Deterministic recursive PII & secret redaction (`[AUTH]`, `[KEY]`, `[EMAIL]`, `[IP]`, `[PHONE]`).
 - `src/tracegate/v3.py`, `agents.py`, `snapshots.py`, `tools.py`, `llm.py` — Multi-turn triage engine, local `git diff`/JSONL snapshot tools, and OpenAI-compatible client.
 - `examples/quickstart_5_lines.py` & `examples/real_crash_result.json` — 5-line standalone SDK quickstart and verified live `diagnose-real` artifact (`60177a4c09114c43a2f898508da2cab2`).
-- `web/` — `377 KB` static-ready 3-Act Explorer, client-side Trace Doctor, `build_web_bundle.py`, and stdlib `server.py`.
-- `eval_loop/` — Independent sealed blind evaluator, executable 100-point falsifiable rubric (`rubric.py`), Round-1 & Round-2 reports.
-- `article/dev_to_submission.md`, `article/screenshots/`, & `docs/architecture.md` — DEV Challenge postmortem, annotated Sentry visuals, walkthrough GIF, and architecture reference.
+- `web/` — `378 KB` static site with the `269 KB` interned sample, 3-Act Explorer, client-side Trace Doctor, `build_web_bundle.py`, and stdlib `server.py`.
+- `eval_loop/` — Independent sealed blind evaluator, executable 100-point falsifiable rubric (`rubric.py`), and reports through Round 3.
+- [V2 article](article/dev_to_post_v2.md), [DEV cover](article/screenshots/00_dev_cover_1000x420.png), [screenshots](article/screenshots/) and [architecture](docs/architecture.md).

@@ -2,8 +2,9 @@
 
 Schemas are supplied by the host, never by a model. Use session() for native
 Sentry spans, or Session directly when the host already instruments every call.
-Only JSON-serializable tool results are supported. A session is not durable
-idempotency storage. Pass idempotency keys to remote write APIs as well.
+Prefer JSON tool results. Custom MCP objects fall back to model_dump(), instance
+fields or text. A session is not durable idempotency storage. Pass idempotency
+keys to remote write APIs as well.
 """
 
 import hashlib
@@ -11,6 +12,7 @@ import inspect
 import json
 import re
 from collections import Counter
+from collections.abc import Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import wraps
@@ -19,7 +21,7 @@ from threading import Lock
 import sentry_sdk
 import sentry_sdk.ai
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model
-from pydantic_core import to_jsonable_python
+from pydantic_core import PydanticSerializationError, to_jsonable_python
 
 from .privacy import encode, redact
 
@@ -40,7 +42,72 @@ class WriteRetryBlocked(DuplicateCall):
     pass
 
 
+class MCPToolError(GuardError):
+    """An MCP result reported isError, even though the RPC completed."""
+
+
+_session = ContextVar("tracegate_session", default=None)
 _tool_id = ContextVar("tracegate_tool_id", default=None)
+
+
+def propagation_headers() -> dict[str, str]:
+    """Read the active SDK's trace context. Forward only to trusted services."""
+    if not sentry_sdk.is_initialized():
+        return {}
+    headers = {"sentry-trace": sentry_sdk.get_traceparent(), "baggage": sentry_sdk.get_baggage()}
+    return {key: value for key, value in headers.items() if value}
+
+
+def inject_mcp_meta(params: Mapping | None) -> dict:
+    """Return a new MCP params object. Never put tracing data in tool arguments."""
+    if params is None:
+        params = {}
+    if not isinstance(params, Mapping):
+        return {}
+    meta = params.get("_meta")
+    existing = dict(meta) if isinstance(meta, Mapping) else {}
+    return {**params, "_meta": existing | propagation_headers()}
+
+
+@contextmanager
+def continue_from_mcp(params_or_headers, *, op="gen_ai.mcp_server", name="MCP server"):
+    """Continue trusted MCP params or HTTP headers in an isolated server scope."""
+    params = params_or_headers if isinstance(params_or_headers, Mapping) else {}
+    incoming = params.get("_meta", params)
+    headers = {
+        key.lower(): value
+        for key, value in (incoming if isinstance(incoming, Mapping) else {}).items()
+        if isinstance(key, str) and key.lower() in ("sentry-trace", "baggage") and isinstance(value, str)
+    }
+    with sentry_sdk.isolation_scope():
+        if "sentry-trace" in headers:
+            sentry_sdk.continue_trace(headers)
+        else:
+            sentry_sdk.new_trace()
+        # parent_span=None selects the incoming propagation context even if a
+        # dispatcher span happens to be active in this process.
+        with sentry_sdk.start_span(
+            name=redact(name), attributes={"sentry.op": op}, parent_span=None
+        ) as span:
+            yield span
+
+
+def prefix_hash_stable(previous, current) -> bool:
+    """Compare ordered UTF-8 JSON for prior messages, independent of provider cache hits."""
+
+    def digest(items):
+        data = json.dumps(items, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        return hashlib.sha256(data.encode()).digest()
+
+    return len(current) >= len(previous) and digest(previous) == digest(current[: len(previous)])
+
+
+def wrap(fn, **options):
+    """Shortcut for the current guard.session's wrap(), including async callers."""
+    current = _session.get()
+    if current is None:
+        raise RuntimeError("Use guard.wrap inside guard.session or call Session.wrap directly")
+    return current.wrap(fn, **options)
 
 
 def attempt(fn, **kwargs):
@@ -109,7 +176,43 @@ def _get(x, field):
     return x[field] if isinstance(x, dict) else getattr(x, field)
 
 
+def _check_mcp_error(result):
+    """Inspect the original object before a serializer can discard its status."""
+    payload = result.get("result") if isinstance(result, Mapping) and "jsonrpc" in result else result
+    flag = payload.get("isError") if isinstance(payload, Mapping) else getattr(payload, "isError", None)
+    if flag is True or flag == 1 or (isinstance(flag, str) and flag.strip().lower() == "true"):
+        raise MCPToolError("MCP tool reported an error.")
+
+
+def _result_fallback(value):
+    """Convert unknown MCP client types, including objects nested inside a result."""
+    dump = getattr(value, "model_dump", None)
+    if callable(dump):
+        try:
+            return dump()
+        except Exception:
+            # Third-party model adapters may require extra serialization context.
+            pass
+    try:
+        return vars(value)
+    except TypeError:
+        return str(value)
+
+
+def _issue_without_locals(event, hint):
+    # SDK 3.1 attaches a caller stack (including unvalidated arguments in
+    # locals) to messages by default unless an explicit threads field exists.
+    event["threads"] = {"values": []}
+    for key in ("request", "user", "extra", "breadcrumbs"):
+        event.pop(key, None)
+    return event
+
+
 class Session:
+    propagation_headers = staticmethod(propagation_headers)
+    inject_mcp_meta = staticmethod(inject_mcp_meta)
+    continue_from_mcp = staticmethod(continue_from_mcp)
+
     def __init__(
         self,
         conversation_id: str,
@@ -117,16 +220,22 @@ class Session:
         *,
         capture_content=False,
         max_artifact_bytes=8_388_608,
+        emit_sentry_issue: bool = False,
     ):
         self.conversation_id = conversation_id
         self.trace_id = None
         self.agent_name = agent_name
         self.capture_content = capture_content
+        if type(emit_sentry_issue) is not bool:
+            raise TypeError("emit_sentry_issue must be a boolean")
+        self.emit_sentry_issue = emit_sentry_issue
+        self._issues = {}
         self.max_bytes = max_artifact_bytes
         self.tools = {}
         self.definitions = []
         self._artifacts = {}
         self._seen = Counter()
+        self._returned_bytes = {}
         self._writes = set()
         self._lock = Lock()
         self._stats = Counter(
@@ -164,18 +273,25 @@ class Session:
                 "gen_ai.conversation.id": self.conversation_id,
             }
         )
-        span = sentry_sdk.start_span(name=redact(f"{op} {label}"), attributes=redact(attrs), active=True)
-        if op == "invoke_agent":
-            self.trace_id = span.trace_id
-        try:
-            yield attrs
-        except BaseException as exc:
-            span.status = "error"
-            attrs["error.type"] = type(exc).__name__
-            raise
-        finally:
-            span.set_attributes(redact(attrs))
-            span.end()
+        # asyncio copies context variables by reference. Fork the SDK scope
+        # before activation so parallel tools cannot inherit each other's span.
+        with sentry_sdk.new_scope():
+            span = sentry_sdk.start_span(
+                name=redact(f"{op} {label}"), attributes=redact(attrs), active=True
+            )
+            if op == "invoke_agent":
+                self.trace_id = span.trace_id
+            try:
+                yield attrs
+            except BaseException as exc:
+                span.status = "error"
+                if attrs.get("guard.mcp_is_error") and hasattr(span, "set_status"):
+                    span.set_status("internal_error")
+                attrs["error.type"] = type(exc).__name__
+                raise
+            finally:
+                span.set_attributes(redact(attrs))
+                span.end()
 
     def _collect(self, side):
         if not self.capture_content or not self._active or not sentry_sdk.is_initialized():
@@ -184,9 +300,10 @@ class Session:
         return settings.get("gen_ai", {}).get(side, False) is True
 
     @contextmanager
-    def chat(self, model, *, provider, inputs=(), attempt=1):
+    def chat(self, model, *, provider, inputs=(), previous_inputs=None, attempt=1):
         """Around a model call, set usage via usage.update(input_tokens=..., output_tokens=...,
-        estimated_cost_usd=..., output=...). Use only without automatic chat instrumentation.
+        cached_tokens=..., estimated_cost_usd=..., output=...). Cached tokens are
+        a subset of input tokens. Use only without automatic chat instrumentation.
         """
         usage = {}
         with self._span(
@@ -198,10 +315,16 @@ class Session:
                 "tracegate.attempt": attempt,
             },
         ) as attrs:
+            if previous_inputs is not None:
+                attrs["guard.prefix_hash_stable"] = prefix_hash_stable(previous_inputs, inputs)
             if self._collect("inputs"):
                 attrs["gen_ai.input.messages"] = messages(inputs)
             yield usage
             counted = {k: usage.get(k, 0) for k in ("input_tokens", "output_tokens", "estimated_cost_usd")}
+            cached = usage.get("cached_tokens")
+            if type(cached) is int and 0 <= cached <= counted["input_tokens"]:
+                attrs["gen_ai.usage.input_tokens.cached"] = cached
+                counted["cached_tokens"] = cached
             with self._lock:
                 self._stats.update(counted)
             attrs["gen_ai.usage.input_tokens"] = counted["input_tokens"]
@@ -219,7 +342,14 @@ class Session:
         return {**stats, "total_tokens": stats["input_tokens"] + stats["output_tokens"]}
 
     def _compact(self, result, threshold, attrs):
-        raw = encode(redact(to_jsonable_python(result))).encode()
+        _check_mcp_error(result)
+        try:
+            data = to_jsonable_python(result)
+        except PydanticSerializationError:
+            # Direct g.wrap() users may also return custom MCP response objects.
+            data = result = to_jsonable_python(result, fallback=_result_fallback)
+            _check_mcp_error(data)
+        raw = encode(redact(data)).encode()
         attrs["tracegate.raw_bytes"] = len(raw)
         if len(raw) > threshold:
             uri = "artifact://" + hashlib.sha256(raw).hexdigest()
@@ -237,6 +367,7 @@ class Session:
                 "read": "read_artifact_slice with a key, key[index], or 1-20 line range",
             }
             attrs["tracegate.artifact_id"] = uri
+            attrs["guard.saved_tokens_est"] = max(0, len(raw) - len(encode(result).encode())) // 4
         if self._collect("outputs"):
             attrs["gen_ai.tool.call.result"] = encode(redact(to_jsonable_python(result)))
         return result
@@ -268,9 +399,58 @@ class Session:
             raise GuardError("Narrow the requested slice.")
         return {"artifact_id": artifact_id, "data": part}
 
-    def wrap(self, fn, *, schema=None, read_only=False, compact_over_bytes=1200, name=None):
+    def _intercept(self, exc, attrs, name, emit, previous_bytes):
+        if isinstance(exc, WriteRetryBlocked):
+            category = "unsafe_write_retry"
+        elif isinstance(exc, DuplicateCall):
+            category = "duplicate_loop"
+        elif isinstance(exc, InvalidArguments):
+            category = "schema_validation"
+        elif isinstance(exc, MCPToolError):
+            category = "mcp_tool_error"
+            # SDK 3.x only accepts ok/error as status. Retain the RPC detail separately.
+            attrs.update({"guard.mcp_is_error": True, "guard.mcp_status": "internal_error"})
+        else:
+            return
+        # Conservative proxy for avoiding a repeated payload, not measured billing.
+        attrs.update(
+            {
+                "guard.blocked": True,
+                "guard.category": category,
+                "guard.saved_tokens_est": previous_bytes // 4 if isinstance(exc, DuplicateCall) else 0,
+            }
+        )
+        if not sentry_sdk.is_initialized():
+            return
+        if not self._active and (host := sentry_sdk.get_current_span()) is not None:
+            host.status = "error"
+            host.set_attributes(redact(attrs))
+        if emit:
+            tool = redact(name)
+            with sentry_sdk.new_scope() as scope:
+                scope.add_event_processor(_issue_without_locals)
+                sentry_sdk.capture_message(
+                    f"TraceGate blocked {category} in {tool}",
+                    level="warning",
+                    fingerprint=["tracegate", category, tool],
+                    tags={"guard.category": category, "gen_ai.tool.name": tool},
+                )
+
+    def wrap(
+        self,
+        fn,
+        *,
+        schema=None,
+        read_only=False,
+        compact_over_bytes=1200,
+        name=None,
+        emit_sentry_issue: bool | None = None,
+    ):
         """Return a callable with the same sync/async contract as fn. Writes are once per tool."""
         name = name or fn.__name__
+        emit = self.emit_sentry_issue if emit_sentry_issue is None else emit_sentry_issue
+        if type(emit) is not bool:
+            raise TypeError("emit_sentry_issue must be a boolean")
         if type(read_only) is not bool:
             raise TypeError("read_only must be a boolean")
         if name in self.tools or compact_over_bytes < 1:
@@ -293,6 +473,7 @@ class Session:
             with self._lock:
                 self._stats["tool_calls"] += 1
             with self._span("execute_tool", name, **{"gen_ai.tool.name": name}) as attrs:
+                previous_bytes = 0
                 if _tool_id.get():
                     attrs["gen_ai.tool.call.id"] = _tool_id.get()
                 try:
@@ -322,6 +503,7 @@ class Session:
                         attrs["gen_ai.tool.call.arguments"] = encode(redact(to_jsonable_python(raw)))
                     with self._lock:
                         key = (name, digest)
+                        previous_bytes = self._returned_bytes.get(key, 0)
                         self._seen[key] += 1
                         attrs.update({"tracegate.attempt": self._seen[key], "tracegate.args_hash": digest})
                         if name in self._writes:
@@ -333,9 +515,13 @@ class Session:
                         if not read_only:
                             self._writes.add(name)
                     yield checked, attrs
+                    with self._lock:
+                        if read_only and "tracegate.artifact_id" not in attrs:
+                            self._returned_bytes[key] = attrs["tracegate.raw_bytes"]
                 except BaseException as exc:
                     with self._lock:
                         self._stats["rejected" if isinstance(exc, GuardError) else "errors"] += 1
+                    self._intercept(exc, attrs, name, emit, previous_bytes)
                     raise
 
         @wraps(fn)
@@ -354,6 +540,7 @@ class Session:
             else sync
         )
         self.tools[name] = wrapped
+        self._issues[name] = emit
         self.definitions.append(
             {
                 "type": "function",
@@ -368,14 +555,21 @@ class Session:
 
     def openai(self, call):
         """Dispatch a Chat Completions tool call (SDK object or dict). Await async tools."""
+        name = "unregistered"
         try:
             function = _get(call, "function")
-            args = json.loads(_get(function, "arguments"))
             tool = self.tools[_get(function, "name")]
+            name = _get(function, "name")
+            args = json.loads(_get(function, "arguments"))
+            if not isinstance(args, dict):
+                raise TypeError
         except (ValueError, KeyError, TypeError, AttributeError):
-            raise InvalidArguments("Use a registered function with JSON object arguments.") from None
-        if not isinstance(args, dict):
-            raise InvalidArguments("Provide a JSON object.")
+            with self._span("execute_tool", name, **{"gen_ai.tool.name": name}) as attrs:
+                exc = InvalidArguments("Use a registered function with JSON object arguments.")
+                with self._lock:
+                    self._stats.update(tool_calls=1, rejected=1)
+                self._intercept(exc, attrs, name, self._issues.get(name, self.emit_sentry_issue), 0)
+                raise exc from None
         call_id = call.get("id") if isinstance(call, dict) else getattr(call, "id", None)
 
         async def dispatch():
@@ -396,16 +590,24 @@ class Session:
     def mcp(self, client, tool, **options):
         """Register an MCP listing entry. The host owns client initialization and shutdown."""
         name = _get(tool, "name")
+        parameters = inspect.signature(client.call_tool).parameters
+        meta_param = parameters.get("meta")
+        accepts_meta = meta_param is not None and meta_param.kind in (
+            inspect.Parameter.KEYWORD_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+        requires_meta = accepts_meta and meta_param.default is inspect.Parameter.empty
+        accepts_meta = accepts_meta or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()
+        )
 
         async def call(**args):
-            result = await client.call_tool(name, arguments=args)
-            if (
-                result.get("isError", False)
-                if isinstance(result, dict)
-                else getattr(result, "isError", False)
-            ):
-                raise GuardError("MCP tool reported an error.")
-            return to_jsonable_python(result)
+            # The Python MCP client maps its meta keyword to params._meta.
+            meta = propagation_headers() if accepts_meta else {}
+            kwargs = {"meta": meta} if meta or requires_meta else {}
+            result = await client.call_tool(name, arguments=args, **kwargs)
+            _check_mcp_error(result)
+            return to_jsonable_python(result, fallback=_result_fallback)
 
         return self.wrap(call, schema=_get(tool, "inputSchema"), name=name, **options)
 
@@ -419,9 +621,11 @@ def session(conversation_id: str, agent_name="agent", **options):
             sentry_sdk.ai.set_conversation_id(conversation_id)
         g._active = True
         with g._span("invoke_agent", agent_name) as attrs:
+            token = _session.set(g)
             try:
                 yield g
             finally:
+                _session.reset(token)
                 attrs.update({"tracegate." + k: v for k, v in g.summary().items()})
                 g._closed = True
                 g._artifacts.clear()

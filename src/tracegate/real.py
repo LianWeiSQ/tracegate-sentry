@@ -173,6 +173,7 @@ async def diagnose(backend, rates, log_file, repo=None):
                 reply = await backend.complete(messages, "diagnose", None, max_tokens=700)
             usage.update(
                 input_tokens=reply.input_tokens,
+                cached_tokens=reply.cached_tokens,
                 output_tokens=reply.output_tokens,
                 output=clean(reply.text),
                 estimated_cost_usd=rates.cost(reply.input_tokens, reply.output_tokens),

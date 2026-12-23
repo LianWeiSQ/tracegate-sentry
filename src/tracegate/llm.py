@@ -48,6 +48,7 @@ class Reply:
     effective_max_tokens: int | None = None
     reasoning_tokens: int = 0
     compatibility_fallbacks: tuple[str, ...] = ()
+    cached_tokens: int | None = None
 
 
 class NullLLM:
@@ -134,8 +135,7 @@ class Live:
         return max(requested, REASONING_FLOOR)
 
     def _adapt_bad_request(self, response, body):
-        # Only retry compatibility failures. Never propagate the provider's error
-        # text, credentials or private reasoning into a prompt or trace.
+        # Only retry compatibility failures. Keep provider errors out of prompts and traces.
         detail = response.text.lower()
         if (
             "max_tokens" in body
@@ -166,6 +166,7 @@ class Live:
         headers = {"Authorization": f"Bearer {self.key}"} if self.key else {}
         fallbacks = []
         prior_inputs = prior_outputs = reasoning = 0
+        cached = None
         estimated = False
         # Bound retries to transient service failures. Schema re-planning is a
         # separate model call recorded by Agent.primary, never retried here.
@@ -214,6 +215,15 @@ class Live:
             except (ValueError, KeyError, IndexError, TypeError) as exc:
                 raise RuntimeError("Missing Chat Completions message") from exc
             usage = payload.get("usage") or {}
+            # Cached input is included in prompt_tokens. Omitted metering is
+            # distinct from an explicit zero, including on a billed retry.
+            details = usage.get("prompt_tokens_details") or usage.get("input_tokens_details") or {}
+            hits = details.get("cached_tokens", usage.get("prompt_cache_hit_tokens"))
+            if type(hits) is int and 0 <= hits <= (usage.get("prompt_tokens") or 0):
+                if not prior_inputs or cached is not None:
+                    cached = (cached or 0) + hits
+            else:
+                cached = None
             hidden = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
             if hidden > 0:
                 self._reasoning = True
@@ -267,6 +277,7 @@ class Live:
             response_model=payload.get("model"),
             effective_max_tokens=limit,
             reasoning_tokens=reasoning,
+            cached_tokens=cached,
             compatibility_fallbacks=tuple(fallbacks),
         )
 

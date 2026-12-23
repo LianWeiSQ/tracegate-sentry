@@ -238,8 +238,14 @@ def _load_ablation_and_matrix(rounds_dir: Path) -> tuple[dict[str, Any], list[di
     return ablation, matrix, None
 
 
-def build_bundle(input_path: Path = DEFAULT_INPUT, output_path: Path = DEFAULT_OUTPUT) -> dict[str, Any]:
-    raw = json.loads(input_path.read_text(encoding="utf8"))
+def compact_benchmark(raw: dict[str, Any]) -> dict[str, Any]:
+    """Intern repeated attribute names, keeping turn/trace/span identity directly readable.
+
+    Each attributes array stores [layout index, *values]. The first item indexes
+    span_attribute_keys. The browser expands this before Explorer or Doctor use.
+    """
+    layouts: dict[tuple[str, ...], int] = {}
+
     convs = []
     for row in raw.get("conversations", []):
         if row.get("variant") in ("null_llm", "ratio_rule_only"):
@@ -250,6 +256,11 @@ def build_bundle(input_path: Path = DEFAULT_INPUT, output_path: Path = DEFAULT_O
                 "turns": [compact_turn(t) for t in row.get("turns", [])],
             }
         )
+        for turn in convs[-1]["turns"]:
+            for span in turn["spans"]:
+                attrs = span["attributes"]
+                layout = layouts.setdefault(tuple(attrs), len(layouts))
+                span["attributes"] = [layout, *attrs.values()]
     ablation, cross_model, extra = _load_ablation_and_matrix(ROUNDS_DIR)
     # Also hydrate dev24 ablation controls directly from raw summary when 4-arm ablation was run
     if "null_llm" in raw.get("summary", {}) or "ratio_rule_only" in raw.get("summary", {}):
@@ -258,7 +269,8 @@ def build_bundle(input_path: Path = DEFAULT_INPUT, output_path: Path = DEFAULT_O
             if ctrl in raw.get("summary", {}):
                 ablation["dev24"][ctrl] = raw["summary"][ctrl]
     receipt_meta = {k: raw[k] for k in ("sentry_receipts", "sentry_delivery") if k in raw}
-    bundle = {
+    return {
+        "span_attribute_keys": list(layouts),
         "schema_version": raw.get("schema_version", 1),
         "compact_bundle": True,
         "suite": raw.get("suite", "dev-24-local"),
@@ -274,6 +286,10 @@ def build_bundle(input_path: Path = DEFAULT_INPUT, output_path: Path = DEFAULT_O
         **({"r2": extra} if extra else {}),
         "conversations": convs,
     }
+
+
+def build_bundle(input_path: Path = DEFAULT_INPUT, output_path: Path = DEFAULT_OUTPUT) -> dict[str, Any]:
+    bundle = compact_benchmark(json.loads(input_path.read_text(encoding="utf8")))
     output_path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(bundle, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
     output_path.write_text(text, encoding="utf8")
@@ -281,9 +297,12 @@ def build_bundle(input_path: Path = DEFAULT_INPUT, output_path: Path = DEFAULT_O
         "input_bytes": input_path.stat().st_size,
         "output_bytes": output_path.stat().st_size,
         "output_kb": round(output_path.stat().st_size / 1024, 1),
-        "conversations": len(convs),
+        "conversations": len(bundle["conversations"]),
         "variants": list(bundle["summary"].keys()),
-        "cross_model_count": len(cross_model),
+        "cross_model_count": len(bundle["cross_model"]),
+        "static_bytes": output_path.stat().st_size + sum(
+            (DEFAULT_OUTPUT.parent / name).stat().st_size for name in ("app.js", "index.html", "styles.css")
+        ),
     }
 
 
@@ -294,8 +313,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     stats = build_bundle(args.input, args.output)
     print(json.dumps(stats, indent=2))
-    if stats["output_bytes"] >= 400 * 1024:
-        raise SystemExit(f"Bundle exceeded 400 KB limit: {stats['output_kb']} KB")
+    if stats["static_bytes"] >= 400_000:
+        raise SystemExit(f"Static site exceeded 400 KB limit: {stats['static_bytes']} bytes")
 
 
 if __name__ == "__main__":

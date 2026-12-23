@@ -21,9 +21,9 @@
     </div>
 
     <nav class="main-nav" role="tablist" aria-label="Primary Views">
-      <button class="nav-tab active" data-view="explorer" role="tab" aria-selected="true" type="button">1. 3-Act Explorer</button>
-      <button class="nav-tab" data-view="rigor" role="tab" aria-selected="false" type="button">2. Ablation &amp; 3-Model Matrix</button>
-      <button class="nav-tab nav-tab-accent" data-view="doctor" role="tab" aria-selected="false" type="button">3. Diagnose Your Trace JSON</button>
+      <button class="nav-tab active" data-view="explorer" data-short="Explorer" role="tab" aria-selected="true" type="button">1. 3-Act Explorer</button>
+      <button class="nav-tab" data-view="rigor" data-short="Evaluation" role="tab" aria-selected="false" type="button">2. Ablation &amp; 3-Model Matrix</button>
+      <button class="nav-tab nav-tab-accent" data-view="doctor" data-short="Trace Doctor" role="tab" aria-selected="false" type="button">3. Diagnose Your Trace JSON</button>
     </nav>
 
     <div class="topbar-actions">
@@ -92,10 +92,10 @@
           </article>
 
           <!-- Side-by-Side Sentry-Style GenAI Span Waterfall Diff -->
-          <article class="panel">
+          <article class="panel" id="waterfall">
             <div class="panel-header compact">
               <div>
-                <h2 class="panel-title">Side-by-Side Sentry GenAI Span Waterfall</h2>
+                <h2 class="panel-title"><span id="waterfall-case"></span> · Sentry GenAI Span Waterfall</h2>
                 <span class="panel-sub" id="waterfall-subtitle">Click any span bar to inspect <code>gen_ai.*</code> attributes &amp; redacted payload</span>
               </div>
               <div class="turn-tabs">
@@ -263,12 +263,15 @@
       <section class="panel">
         <div class="panel-header">
           <div>
-            <h2 class="panel-title">Diagnose Your Own Sentry / OpenTelemetry GenAI Trace JSON</h2>
-            <span class="panel-sub">100% client-side analyzer (zero data leaves your browser). Paste any exported Sentry transaction or array of <code>gen_ai.*</code> spans to detect fan-out waste, broken tool retry storms, and multi-turn token bloat.</span>
+            <h2 class="panel-title">Trace Doctor</h2>
+            <span class="panel-sub">Analyze Sentry or OpenTelemetry GenAI spans in this browser. Pasted traces stay local. The address bar shares only the selected demo.</span>
           </div>
-          <div class="turn-tabs">
-            <button id="btn-load-sample-bad" class="btn btn-primary" type="button">Load Pathological Sample</button>
-            <button id="btn-load-sample-good" class="btn" type="button">Load Guarded Sample</button>
+          <div class="turn-tabs" role="group" aria-label="Diagnostic samples">
+            <button data-sample="token-blowup" class="btn" type="button">Load Sample: 36k Token Dump</button>
+            <button data-sample="retry-storm" class="btn" type="button">Load Sample: Broken Tool Loop</button>
+            <button data-sample="mcp-silent-error" class="btn" type="button">Load Sample: Silent MCP Error</button>
+            <button id="btn-load-sample-bad" data-sample="combined" class="btn" type="button">Load Pathological Sample</button>
+            <button id="btn-load-sample-good" data-sample="guarded" class="btn" type="button">Load Guarded Sample</button>
           </div>
         </div>
         <div class="doctor-grid">
@@ -277,14 +280,14 @@
               Paste Sentry Trace / OTel Span JSON (<code>{"spans":[...]}</code>, <code>{"turns":[...]}</code>, or <code>[...]</code>)
             </label>
             <textarea id="doctor-json-input" class="doctor-textarea" spellcheck="false" placeholder='Paste exported Sentry trace JSON or click "Load Pathological Sample"...'></textarea>
-            <div style="display:flex;gap:8px;margin-top:10px;align-items:center;">
+            <div class="turn-tabs" style="margin-top:10px">
               <button id="btn-run-doctor" class="btn btn-primary" type="button">Analyze Trace Pathologies</button>
               <button id="btn-clear-doctor" class="btn" type="button">Clear</button>
               <span id="doctor-parse-status" class="panel-sub mono"></span>
             </div>
           </div>
 
-          <div class="doctor-output-col" id="doctor-report">
+          <div class="doctor-output-col" id="doctor-report" aria-live="polite">
             <div class="doctor-empty">
               Click <strong>Load Pathological Sample</strong> or paste your own Sentry <code>gen_ai.*</code> JSON to get an instant diagnosis + tailored 5-line <code>from tracegate import guard</code> fix.
             </div>
