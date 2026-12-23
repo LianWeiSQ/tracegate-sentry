@@ -382,6 +382,13 @@ button { font-family: inherit; cursor: pointer; }
 .tradeoffs-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--text-muted); }
 
 /* Trace Doctor View */
+#view-doctor [data-sample][aria-pressed="true"] {
+  border-color: var(--purple);
+  background: var(--purple-soft);
+  color: var(--text);
+}
+#view-doctor .finding-title { flex-wrap: wrap; }
+#view-doctor .panel-sub { overflow-wrap: anywhere; }
 .doctor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 16px; padding: 14px; }
 .doctor-textarea {
   width: 100%; min-height: 410px; padding: 10px 12px; border-radius: var(--radius-sm);
@@ -437,10 +444,27 @@ button { font-family: inherit; cursor: pointer; }
 /* Responsive */
 @media (max-width: 1120px) {
   .scorecard-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .workspace { grid-template-columns: 1fr; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
   .sidebar-panel { position: static; }
   .conv-list { max-height: 260px; }
-  .waterfall-grid, .inspector-grid, .chart-body, .doctor-grid, .verdict-grid { grid-template-columns: 1fr; }
-  .doctor-cards { grid-template-columns: 1fr; }
+  .waterfall-grid, .inspector-grid, .chart-body, .doctor-grid, .verdict-grid { grid-template-columns: minmax(0, 1fr); }
+  .doctor-cards { gap: 6px; }
+  .doctor-output-col { grid-row: 1; }
+  .doctor-textarea { min-height: 210px; }
   .tour-hint { margin-left: 0; width: 100%; }
+}
+@media (max-width: 680px) {
+  .topbar { padding: 8px 10px; gap: 8px; }
+  .brand-sub, .bonus-tag, #data-source-pill { display: none; }
+  .main-nav { order: 3; width: 100%; }
+  .nav-tab { flex: 1; font-size: 0; padding: 8px 3px; }
+  .nav-tab::before { content: attr(data-short); font-size: 12px; }
+  .container { padding: 10px; }
+  .panel-sub, .kpi-label { overflow-wrap: anywhere; }
+  .doctor-grid { padding: 10px; }
+  .doctor-cards .kpi-card { padding: 7px; }
+  .doctor-cards .kpi-main { font-size: 15px; }
+  .doctor-cards .kpi-label { font-size: 9px; }
+  .doctor-cards .panel-sub { font-size: 10px; }
+  .code-snippet-head { flex-wrap: wrap; gap: 4px; }
 }

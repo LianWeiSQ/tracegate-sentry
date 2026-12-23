@@ -15,6 +15,7 @@
     curveMode: "selected",
     sharedAxis: true,
     selectedSpanRef: null,
+    sample: null,
   };
 
   function escapeHtml(str) {
@@ -176,8 +177,25 @@
     return nonV0 || "tracegate_guarded";
   }
 
+  // Only static bundles use interned layouts. Sentry and OTLP spans pass through.
+  function expandLayouts(data) {
+    if (!Array.isArray(data?.span_attribute_keys)) return data;
+    for (const row of data.conversations) {
+      for (const turn of row.turns) {
+        for (const span of turn.spans) {
+          const [index, ...values] = span.attributes;
+          const keys = data.span_attribute_keys[index];
+          if (!Array.isArray(keys) || keys.length !== values.length) throw new Error("Invalid span layout");
+          span.attributes = Object.fromEntries(keys.map((key, i) => [key, values[i]]));
+        }
+      }
+    }
+    delete data.span_attribute_keys;
+    return data;
+  }
+
   function normalizeBenchmark(raw) {
-    const data = structuredClone(raw);
+    const data = expandLayouts(structuredClone(raw));
     const targetKey = detectTargetVariant(data);
     state.targetKey = targetKey;
     const meta = {
@@ -381,6 +399,8 @@
     }
     if (!filtered.some((x) => x.index === state.selectedConvIndex)) {
       state.selectedConvIndex = filtered[0].index;
+      state.selectedSpanRef = null;
+      syncCaseLink();
     }
     listEl.innerHTML = filtered
       .map(({ conv, index }) => {
@@ -407,6 +427,7 @@
       btn.addEventListener("click", () => {
         state.selectedConvIndex = Number(btn.getAttribute("data-idx"));
         state.selectedSpanRef = null;
+        syncCaseLink();
         renderConversationList();
       });
     });
@@ -420,6 +441,7 @@
     const v0 = conv.v0_naive;
     const v1 = conv[state.targetKey];
 
+    document.getElementById("waterfall-case").textContent = conv.incident_id;
     document.getElementById("target-variant-pill").textContent = v1.agent_name;
     document.getElementById("turn-table-target-hdr").textContent = `${state.targetKey === "tracegate_guarded" ? "Guarded" : "v1"} Input`;
 
@@ -619,6 +641,7 @@
       tr.addEventListener("click", () => {
         state.selectedTurn = Number(tr.getAttribute("data-turn-row"));
         state.selectedSpanRef = null;
+        syncCaseLink();
         renderWaterfall(state.data.conversations[state.selectedConvIndex]);
         renderTokenCurve(state.data.conversations[state.selectedConvIndex]);
       });
@@ -743,6 +766,12 @@
   /* ==================== 3-ACT ONE-CLICK GUIDED TOUR ==================== */
 
   function activateAct(actNum) {
+    if (!state.data) return;
+    state.searchQuery = "";
+    document.getElementById("search-input").value = "";
+    document.querySelectorAll("#class-filter-row .chip").forEach((c) => {
+      c.classList.toggle("active", c.dataset.cls === "ALL");
+    });
     document.querySelectorAll(".tour-btn").forEach((b) => {
       b.classList.toggle("active", Number(b.getAttribute("data-act")) === actNum);
     });
@@ -859,6 +888,48 @@
     ],
   };
 
+  const samples = new Map([
+    ["combined", SAMPLE_BAD_TRACE],
+    ["guarded", SAMPLE_GOOD_TRACE],
+    ["token-blowup", {
+      conversation_id: "demo-history",
+      turns: [1200, 18400, 36000].map((input, index) => ({
+        turn: index + 1,
+        spans: [
+          { op: "gen_ai.chat", attributes: { "gen_ai.usage.input_tokens": input, "gen_ai.usage.output_tokens": 100 } },
+          ...(index < 2 ? [{ op: "gen_ai.execute_tool", name: "execute_tool fetch_logs",
+            attributes: { "tracegate.raw_bytes": 68000 } }] : []),
+        ],
+      })),
+    }],
+    ["retry-storm", {
+      conversation_id: "demo-retries",
+      spans: [1, 2, 3].map((attempt) => ({
+        op: "gen_ai.execute_tool", name: "execute_tool query_logs", status: "error",
+        attributes: { "tracegate.attempt": attempt, "error.type": "InvalidTimeWindowError",
+          "gen_ai.tool.input": { time_window: "last_1h" } },
+      })),
+    }],
+    ["mcp-silent-error", {
+      conversation_id: "demo-mcp",
+      spans: [{
+        op: "gen_ai.execute_tool", name: "execute_tool read_metrics", status: "ok",
+        attributes: { "http.response.status_code": 200,
+          "gen_ai.tool.call.result": { isError: true, content: [{type: "text", text: "Upstream unavailable"}] } },
+      }],
+    }],
+  ]);
+
+  function mcpFailed(attrs) {
+    const failed = (v) => v === true || v === 1 || (typeof v === "string" && v.trim().toLowerCase() === "true");
+    if (failed(unwrapAttr(attrs["guard.mcp_is_error"])) || asText(attrs["guard.category"]) === "mcp_tool_error") return true;
+    let result = unwrapAttr(attrs["gen_ai.tool.call.result"] ?? attrs["gen_ai.tool.output"]);
+    if (typeof result === "string") {
+      try { result = JSON.parse(result); } catch { return false; }
+    }
+    return failed(result?.isError) || failed(result?.result?.isError);
+  }
+
   function unwrapAttr(val) {
     let cur = val;
     for (let depth = 0; depth < 6; depth += 1) {
@@ -965,7 +1036,7 @@
     }
     let turns;
     try {
-      turns = extractTurnsFromUserJson(parsed);
+      turns = extractTurnsFromUserJson(expandLayouts(parsed));
     } catch (err) {
       statusEl.textContent = err.message;
       outEl.innerHTML = `<div class="notice-box err">${escapeHtml(err.message)}</div>`;
@@ -974,6 +1045,7 @@
 
     let totalSpans = 0, totalChats = 0, totalTools = 0;
     let totalIn = 0, totalOut = 0;
+    let cachedIn = 0, cacheReports = 0, mcpErrors = 0, silentMcp = 0, httpOkMcp = 0;
     let parallelFanoutSpans = 0, parallelWastedTokens = 0;
     let brokenTools = 0, duplicateToolCalls = 0, oversizedOutputs = 0;
     const toolNames = new Set();
@@ -1015,6 +1087,11 @@
           const outT = asNum(attrs["gen_ai.usage.output_tokens"] ?? attrs["ai.output_tokens"], 0);
           totalIn += inT;
           totalOut += outT;
+          const cached = asNum(attrs["gen_ai.usage.input_tokens.cached"], NaN);
+          if (Number.isFinite(cached) && cached >= 0 && cached <= inT) {
+            cachedIn += cached;
+            cacheReports++;
+          }
           turnIn += inT;
           chats.push({ start, end: start + dur, inT, outT });
         } else if (opLower === "gen_ai.execute_tool" || opLower === "execute_tool" || opLower.includes("execute_tool")) {
@@ -1022,13 +1099,20 @@
           const rawDesc = asText(s.name ?? s.description ?? "tool");
           const tName = asText(attrs["gen_ai.tool.name"]) || rawDesc.replace(/^execute_tool\s+/i, "") || "tool";
           toolNames.add(tName);
-          const argsStr = asText(attrs["gen_ai.tool.input"] ?? attrs["gen_ai.tool.call.arguments"]);
+          const argsStr = asText(attrs["tracegate.args_hash"] ?? attrs["gen_ai.tool.input"] ?? attrs["gen_ai.tool.call.arguments"]);
           const fp = `${tName}::${argsStr}`;
-          if (seenToolArgs.has(fp)) duplicateToolCalls += 1;
-          seenToolArgs.add(fp);
-          const statusVal = asText(s.status ?? attrs["sentry.status"]).toLowerCase();
+          if (argsStr && seenToolArgs.has(fp)) duplicateToolCalls += 1;
+          if (argsStr) seenToolArgs.add(fp);
+          const statusVal = asText(s.status?.code ?? s.status ?? attrs["sentry.status"]).toLowerCase();
           const errType = asText(attrs["error.type"]);
-          if ((statusVal && statusVal !== "ok") || errType) {
+          const marked = !["", "ok", "0", "1", "status_code_ok", "status_code_unset"].includes(statusVal) || !!errType;
+          const failed = mcpFailed(attrs);
+          if (failed) {
+            mcpErrors++;
+            if (!marked) silentMcp++;
+            if (asNum(attrs["http.response.status_code"] ?? attrs["http.status_code"]) === 200) httpOkMcp++;
+          }
+          if (marked || failed) {
             brokenTools += 1;
             if (errType) errorTypes.add(errType);
           }
@@ -1057,7 +1141,15 @@
     const growthSlope = firstIn > 0 && perTurnIn.length > 1 ? lastIn / firstIn : 1;
 
     const findings = [];
-    if (brokenTools > 0 || duplicateToolCalls > 0) {
+    if (mcpErrors) {
+      findings.push({
+        sev: "sev-high",
+        badge: `${mcpErrors} failed · ${silentMcp} unmarked`,
+        title: silentMcp ? "Silent MCP Error" : "MCP Tool Error",
+        detail: `${httpOkMcp ? `HTTP 200 on ${httpOkMcp} failed call(s). ` : ""}The MCP result reports isError: true. Check guard.mcp_is_error and filter guard.category=mcp_tool_error. Propagate sentry-trace and baggage in _meta to follow the failure across services.`,
+      });
+    }
+    if (brokenTools > mcpErrors || duplicateToolCalls > 0) {
       findings.push({
         sev: "sev-high",
         badge: `${brokenTools} broken · ${duplicateToolCalls} dup`,
@@ -1081,6 +1173,10 @@
         detail: `Input tokens grew from ${fmtInt(firstIn)} (Turn 1) to ${fmtInt(lastIn)} (Turn ${perTurnIn.length}) with ${oversizedOutputs} uncompacted >4 KiB tool outputs. Compact oversized returns to artifact://<sha256> and slice on demand.`,
       });
     }
+    if (totalChats + totalTools === 0) {
+      findings.push({sev: "sev-med", badge: "NO DATA", title: "No recognized chat or tool spans",
+        detail: "Check the span operation and GenAI attributes in this export."});
+    }
     if (!findings.length) {
       findings.push({
         sev: "sev-ok",
@@ -1090,12 +1186,16 @@
       });
     }
 
-    const sampleTool = Array.from(toolNames)[0] || "query_error_events";
-    const fixCode = `from tracegate import guard
+    const sampleTool = ([...toolNames][0] || "query_error_events").replace(/[^a-zA-Z0-9_]/g, "_");
+    const fixCode = mcpErrors ? `from tracegate import guard
 
-with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod-conv-1")}", agent_name="my-agent") as g:
-    safe_${sampleTool.replace(/[^a-zA-Z0-9_]/g, "_")} = g.wrap(${sampleTool.replace(/[^a-zA-Z0-9_]/g, "_")}, read_only=True, compact_over_bytes=1600)
-    result = guard.attempt(safe_${sampleTool.replace(/[^a-zA-Z0-9_]/g, "_")}, **tool_args)  # schema guard + breaker + artifact://`;
+with guard.session(conversation_id=cid, emit_sentry_issue=True) as g:
+    tool = g.mcp(client, tool_definition)
+    result = await tool(**tool_args)  # MCPToolError on isError` : `from tracegate import guard
+
+with guard.session(conversation_id=cid, agent_name="my-agent") as g:
+    safe_${sampleTool} = g.wrap(${sampleTool}, read_only=True, compact_over_bytes=1600)
+    result = guard.attempt(safe_${sampleTool}, **tool_args)  # schema guard + breaker + artifact://`;
 
     statusEl.textContent = `Parsed ${turns.length} turn(s), ${totalSpans} spans.`;
     outEl.innerHTML = `
@@ -1109,6 +1209,7 @@ with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod
           <div class="kpi-label">Total Tokens</div>
           <div class="kpi-main">${fmtInt(totalIn + totalOut)}</div>
           <div class="panel-sub mono">${fmtInt(totalIn)} in / ${fmtInt(totalOut)} out</div>
+          ${cacheReports ? `<div class="panel-sub mono">${fmtInt(cachedIn)} cached · ${cacheReports}/${totalChats} chats reporting</div>` : ""}
         </div>
         <div class="kpi-card">
           <div class="kpi-label">Turn Growth Slope</div>
@@ -1132,7 +1233,7 @@ with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod
         <strong style="font-size:12.5px;">Drop-In 5-Line <code>tracegate.guard</code> Fix:</strong>
         <button id="btn-copy-fix" class="chip" type="button">Copy 5-Line Fix</button>
       </div>
-      <pre class="code-snippet" id="doctor-fix-code">${fixCode}</pre>`;
+      <pre class="code-snippet" id="doctor-fix-code">${escapeHtml(fixCode)}</pre>`;
 
     document.getElementById("btn-copy-fix")?.addEventListener("click", (e) => {
       const text = document.getElementById("doctor-fix-code").textContent;
@@ -1231,26 +1332,66 @@ with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod
     }
   }
 
+  function replaceLink(selection) {
+    const url = new URL(location.href);
+    for (const key of ["act", "case", "turn", "tab", "view", "sample"]) url.searchParams.delete(key);
+    for (const [key, value] of Object.entries(selection)) {
+      if (value) url.searchParams.set(key, value);
+    }
+    history.replaceState(history.state, "", url);
+  }
+
+  function syncCaseLink() {
+    const row = state.data?.conversations[state.selectedConvIndex];
+    if (!row) return;
+    document.querySelectorAll(".tour-btn").forEach((b) => b.classList.remove("active"));
+    document.getElementById("tour-caption").textContent = `${row.incident_id} · Turn ${state.selectedTurn} · Select a span to inspect its evidence.`;
+    replaceLink({case: row.incident_id, turn: state.selectedTurn > 1 ? state.selectedTurn : null});
+  }
+
+  function markSample(id) {
+    state.sample = id;
+    document.querySelectorAll("[data-sample]").forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.sample === id));
+    });
+  }
+
+  function loadSample(id) {
+    if (!samples.has(id)) id = "combined";
+    markSample(id);
+    document.getElementById("doctor-json-input").value = JSON.stringify(samples.get(id), null, 2);
+    runTraceDoctor();
+  }
+
+  function selectView(view) {
+    state.activeView = view;
+    document.querySelectorAll(".nav-tab").forEach((tab) => {
+      const active = tab.dataset.view === view;
+      tab.classList.toggle("active", active);
+      tab.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll(".view-pane").forEach((pane) => {
+      pane.classList.toggle("active", pane.id === `view-${view}`);
+    });
+  }
+
   function wireControls() {
     // Primary view switcher
     document.querySelectorAll(".nav-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         const view = tab.getAttribute("data-view");
-        state.activeView = view;
-        document.querySelectorAll(".nav-tab").forEach((t) => {
-          const active = t.getAttribute("data-view") === view;
-          t.classList.toggle("active", active);
-          t.setAttribute("aria-selected", String(active));
-        });
-        document.querySelectorAll(".view-pane").forEach((p) => {
-          p.classList.toggle("active", p.id === `view-${view}`);
-        });
+        selectView(view);
+        if (view === "explorer") syncCaseLink();
+        else replaceLink({tab: view, sample: view === "doctor" ? state.sample : null});
       });
     });
 
     // 3-Act Tour
     document.querySelectorAll(".tour-btn").forEach((btn) => {
-      btn.addEventListener("click", () => activateAct(Number(btn.getAttribute("data-act"))));
+      btn.addEventListener("click", () => {
+        activateAct(Number(btn.dataset.act));
+        replaceLink({act: btn.dataset.act});
+      });
     });
 
     // Search & class filters
@@ -1281,6 +1422,7 @@ with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod
       btn.addEventListener("click", () => {
         state.selectedTurn = Number(btn.getAttribute("data-turn"));
         state.selectedSpanRef = null;
+        syncCaseLink();
         renderWaterfall(state.data.conversations[state.selectedConvIndex]);
         renderTokenCurve(state.data.conversations[state.selectedConvIndex]);
       });
@@ -1305,18 +1447,24 @@ with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod
     });
 
     // Trace Doctor controls
-    document.getElementById("btn-load-sample-bad").addEventListener("click", () => {
-      document.getElementById("doctor-json-input").value = JSON.stringify(SAMPLE_BAD_TRACE, null, 2);
-      runTraceDoctor();
+    document.querySelectorAll("[data-sample]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        loadSample(btn.dataset.sample);
+        replaceLink({tab: "doctor", sample: state.sample});
+      });
     });
-    document.getElementById("btn-load-sample-good").addEventListener("click", () => {
-      document.getElementById("doctor-json-input").value = JSON.stringify(SAMPLE_GOOD_TRACE, null, 2);
-      runTraceDoctor();
+    document.getElementById("doctor-json-input").addEventListener("input", () => {
+      if (state.sample) {
+        markSample(null);
+        replaceLink({tab: "doctor"});
+      }
     });
     document.getElementById("btn-run-doctor").addEventListener("click", runTraceDoctor);
     document.getElementById("btn-clear-doctor").addEventListener("click", () => {
       document.getElementById("doctor-json-input").value = "";
-      document.getElementById("doctor-parse-status").textContent = "";
+      markSample(null);
+      replaceLink({tab: "doctor"});
+      runTraceDoctor();
     });
 
     // Live modal
@@ -1330,6 +1478,11 @@ with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod
 
   async function init() {
     wireControls();
+    const params = new URLSearchParams(location.search);
+    const view = params.get("tab") || params.get("view") || (params.has("sample") ? "doctor" : "explorer");
+    if (["explorer", "rigor", "doctor"].includes(view)) selectView(view);
+    // The Doctor works without waiting for the API health check or benchmark.
+    loadSample(params.get("sample"));
     try {
       state.data = await loadBenchmarkData();
       updateHeader();
@@ -1339,18 +1492,20 @@ with guard.session(conversation_id="${escapeHtml(parsed.conversation_id || "prod
       sel.innerHTML = state.data.conversations
         .map((c) => `<option value="${escapeHtml(c.incident_id)}">${escapeHtml(c.incident_id)} — ${escapeHtml(c.service)} (${escapeHtml(c.expected_rca)})</option>`)
         .join("");
-      activateAct(1);
-      // Pre-load the pathological sample into Trace Doctor so clicking Tab 3 shows immediate value
-      document.getElementById("doctor-json-input").value = JSON.stringify(SAMPLE_BAD_TRACE, null, 2);
-      runTraceDoctor();
-
-      // Support shareable deep-links (?act=1|2|3, ?view=explorer|rigor|doctor)
-      const params = new URLSearchParams(window.location.search);
-      const actParam = Number(params.get("act"));
-      if (actParam >= 1 && actParam <= 3) activateAct(actParam);
-      const viewParam = params.get("view");
-      if (viewParam && ["explorer", "rigor", "doctor"].includes(viewParam)) {
-        document.querySelector(`.nav-tab[data-view="${viewParam}"]`)?.click();
+      const requested = params.get("case")?.toUpperCase();
+      const index = state.data.conversations.findIndex((row) => row.incident_id === requested);
+      if (index >= 0 && state.activeView === "explorer") {
+        state.selectedConvIndex = index;
+        const turn = Number(params.get("turn"));
+        state.selectedTurn = [1, 2, 3].includes(turn) ? turn : 1;
+        renderConversationList();
+        syncCaseLink();
+        const target = document.getElementById("waterfall");
+        target.style.scrollMarginTop = `${document.querySelector(".topbar").offsetHeight + 10}px`;
+        target.scrollIntoView({block: "start"});
+      } else {
+        const act = Number(params.get("act"));
+        activateAct([1, 2, 3].includes(act) ? act : 1);
       }
     } catch (err) {
       document.getElementById("scorecard-grid").innerHTML =
